@@ -9,6 +9,7 @@ import { MakeUpStudentPicker } from './MakeUpStudentPicker';
 import { AddStudentPanel } from './AddStudentPanel';
 import { StudentModal } from '@/components/students/StudentModal';
 import { StatusLabel } from '@/components/common/StatusLabel';
+import { LoadError } from '@/components/home/ListCard';
 
 // Which "add a student to this cohort" surface is active - never more than
 // one at a time, and never nested inside another: StudentModal is a window
@@ -42,7 +43,7 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
   // to the closed-via-"Close class" completed state).
   const isReadOnly = cohort.status === 'completed';
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['classroom', 'cohort-roster', cohort.id],
     queryFn: () => classroomApi.getCohortRoster(cohort.id),
   });
@@ -198,17 +199,18 @@ export const CohortRoster: React.FC<CohortRosterProps> = ({ cohort, onCohortUpda
         />
       )}
 
+      {isError && !data && <LoadError what="The students of this class" onRetry={() => void refetch()} />}
       {isLoading && (
         <div className="flex justify-center py-12">
           <LoadingSpinner />
         </div>
       )}
 
-      {!isLoading && students.length === 0 && (
+      {data && students.length === 0 && (
         <p className="text-sm text-tx-muted italic p-6">No students enrolled in this class yet.</p>
       )}
 
-      {!isLoading && students.length > 0 && (
+      {data && students.length > 0 && (
         // `relative` keeps the hidden word above the last column in this box: the page never scrolls sideways.
         <div className="relative overflow-x-auto overscroll-x-contain">
           <table className="w-full">

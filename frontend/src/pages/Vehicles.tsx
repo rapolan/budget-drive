@@ -14,6 +14,7 @@ import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 import { TableOrCards } from '@/components/common/TableOrCards';
 import { SearchField } from '@/components/common/SearchField';
+import { LoadError } from '@/components/home/ListCard';
 
 type ViewMode = 'table' | 'cards';
 /** Which one it is, in words: also when only the plate is known. */
@@ -28,10 +29,11 @@ export const VehiclesPage: React.FC = () => {
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['vehicles'],
     queryFn: () => vehiclesApi.getAll(),
   });
+  const failed = isError && !data;
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => vehiclesApi.delete(id),
@@ -108,8 +110,10 @@ export const VehiclesPage: React.FC = () => {
       {/* Search */}
       <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search vehicles by make, model, or plate..." />
 
+      {failed && <LoadError what="The vehicles" onRetry={() => void refetch()} />}
+
       {/* Card View - Mobile Friendly */}
-      {viewMode === 'cards' && (
+      {!failed && viewMode === 'cards' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {isLoading ? (
             <div className="col-span-full py-12">
@@ -204,7 +208,7 @@ export const VehiclesPage: React.FC = () => {
       )}
 
       {/* Table */}
-      {viewMode === 'table' && (
+      {!failed && viewMode === 'table' && (
       <div className="page-card">
         <div className="overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">

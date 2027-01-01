@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WeeklyAvailabilityGrid } from './WeeklyAvailabilityGrid';
 import { schedulingApi } from '@/api';
@@ -248,5 +248,42 @@ describe('WeeklyAvailabilityGrid - save the whole week in one request', () => {
     await act(async () => answerFirst(monday('slow', '06:00:00')));
     expect(screen.getByDisplayValue('10:00')).toBeInTheDocument();
     expect(screen.queryByDisplayValue('06:00')).not.toBeInTheDocument();
+  });
+
+  it("shows nobody's hours when they don't load, and nothing to save, until they do", async () => {
+    mockDefaults();
+    let down = true;
+    vi.mocked(schedulingApi.getInstructorAvailability).mockImplementation((id) =>
+      id === 'second' && down ? Promise.reject(new Error('down')) : Promise.resolve([availabilityRow({ instructorId: id, startTime: id === 'first' ? '06:00:00' : '10:00:00' })]));
+    const { rerender } = render(<WeeklyAvailabilityGrid instructorId="first" />);
+    expect(await screen.findByDisplayValue('06:00')).toBeInTheDocument();
+
+    rerender(<WeeklyAvailabilityGrid instructorId="second" />);
+    expect(await screen.findByText(/The weekly hours didn.t load/)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('06:00')).not.toBeInTheDocument();
+    expect(screen.queryByText('Monday')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByDisplayValue('10:00')).toBeInTheDocument();
+  });
+
+  it('a save that ends after another instructor was picked leaves their hours, and what was typed there, alone', async () => {
+    mockDefaults();
+    vi.mocked(schedulingApi.getInstructorAvailability).mockImplementation((id) =>
+      Promise.resolve([availabilityRow({ instructorId: id, startTime: id === 'first' ? '06:00:00' : '10:00:00' })]));
+    let answer!: (rows: InstructorAvailability[]) => void;
+    vi.mocked(schedulingApi.setWeekAvailability).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const onUpdate = vi.fn();
+    const { rerender } = render(<WeeklyAvailabilityGrid instructorId="first" onUpdate={onUpdate} />);
+    fireEvent.change(await screen.findByDisplayValue('06:00'), { target: { value: '07:00' } });
+    fireEvent.click(screen.getByRole('button', { name: /save week/i }));
+    rerender(<WeeklyAvailabilityGrid instructorId="second" onUpdate={onUpdate} />);
+    fireEvent.change(await screen.findByDisplayValue('10:00'), { target: { value: '11:00' } });
+    await act(async () => answer([availabilityRow({ instructorId: 'first', startTime: '07:00:00' })]));
+    expect(screen.getByDisplayValue('11:00')).toBeInTheDocument();
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(vi.mocked(schedulingApi.setWeekAvailability).mock.lastCall![0]).toBe('first');
   });
 });

@@ -14,6 +14,7 @@ import { archiveReasonText } from '@/utils/archiveReasonText';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { tabPanel } from '@/components/common/tabPanel';
+import { LoadError } from '@/components/home/ListCard';
 
 type ArchiveTab = 'worklist' | 'held' | 'sealed';
 const isArchiveTab = (v: string): v is ArchiveTab => v === 'worklist' || v === 'held' || v === 'sealed';
@@ -60,17 +61,17 @@ export const ArchivePage: React.FC = () => {
   // every older year collapsed) - see isYearExpanded below.
   const [yearOverrides, setYearOverrides] = React.useState<Map<number, boolean>>(new Map());
 
-  const { data: worklistData, isLoading: worklistLoading } = useQuery({
+  const { data: worklistData, isLoading: worklistLoading, isError: worklistFailed, refetch: loadWorklist } = useQuery({
     queryKey: ['archive', 'worklist'],
     queryFn: () => studentsApi.getArchiveWorklist(),
     enabled: activeTab === 'worklist',
   });
-  const { data: heldData, isLoading: heldLoading } = useQuery({
+  const { data: heldData, isLoading: heldLoading, isError: heldFailed, refetch: loadHeld } = useQuery({
     queryKey: ['archive', 'held'],
     queryFn: () => studentsApi.getHeldStudents(),
     enabled: activeTab === 'held',
   });
-  const { data: sealedData, isLoading: sealedLoading } = useQuery({
+  const { data: sealedData, isLoading: sealedLoading, isError: sealedFailed, refetch: loadSealed } = useQuery({
     queryKey: ['archive', 'sealed'],
     queryFn: () => studentsApi.getArchived(),
     enabled: activeTab === 'sealed',
@@ -207,13 +208,14 @@ export const ArchivePage: React.FC = () => {
             <p role="alert" className="mb-3 rounded-lg bg-status-danger-bg px-4 py-3 text-sm text-status-danger-text">{notArchived}</p>
           )}
 
+          {worklistFailed && !worklistData && <LoadError what="The students to archive" onRetry={() => void loadWorklist()} />}
           {worklistLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!worklistLoading && waitingOnBalance > 0 && (
+          {worklistData && waitingOnBalance > 0 && (
             <p className="mb-3 text-sm text-tx-secondary">
               <Link to="/payments?tab=owed" className="font-medium text-primary hover:underline">
                 {waitingOnBalance} {waitingOnBalance === 1 ? 'student' : 'students'} waiting on an unpaid balance
@@ -221,7 +223,7 @@ export const ArchivePage: React.FC = () => {
               {' '}- they appear here once it's paid or written off (see Payments, Owed).
             </p>
           )}
-          {!worklistLoading && waitingOnRefund > 0 && (
+          {worklistData && waitingOnRefund > 0 && (
             <p className="mb-3 text-sm text-tx-secondary">
               <Link to="/payments?tab=owed" className="font-medium text-primary hover:underline">
                 {waitingOnRefund} {waitingOnRefund === 1 ? 'student' : 'students'} waiting on a refund
@@ -229,14 +231,14 @@ export const ArchivePage: React.FC = () => {
               {' '}- they appear here once their credit is refunded (see Payments, Owed).
             </p>
           )}
-          {!worklistLoading && waitingOnUnknown > 0 && (
+          {worklistData && waitingOnUnknown > 0 && (
             <p className="mb-3 text-sm text-tx-secondary">
               {waitingOnUnknown} {waitingOnUnknown === 1 ? 'student' : 'students'} waiting on an unknown balance - check
               the enrollment cost on their record.
             </p>
           )}
 
-          {!worklistLoading && worklist.length === 0 && (
+          {worklistData && worklist.length === 0 && (
             <EmptyState
               icon={<ArchiveIcon className="h-10 w-10" />}
               title="Nothing ready to archive"
@@ -244,7 +246,7 @@ export const ArchivePage: React.FC = () => {
             />
           )}
 
-          {!worklistLoading && worklist.length > 0 && (
+          {worklistData && worklist.length > 0 && (
             <div className="page-card divide-y divide-edge overflow-hidden">
               {worklist.map((entry) => (
                 <ArchiveWorklistRow
@@ -267,13 +269,14 @@ export const ArchivePage: React.FC = () => {
         <div {...tabPanel('archive', 'held')}>
           <h2 className="text-sm font-semibold text-tx-primary mb-3">Held students</h2>
 
+          {heldFailed && !heldData && <LoadError what="The held students" onRetry={() => void loadHeld()} />}
           {heldLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!heldLoading && held.length === 0 && (
+          {heldData && held.length === 0 && (
             <EmptyState
               icon={<PauseCircle className="h-10 w-10" />}
               title="Nothing held"
@@ -281,7 +284,7 @@ export const ArchivePage: React.FC = () => {
             />
           )}
 
-          {!heldLoading && held.length > 0 && (
+          {heldData && held.length > 0 && (
             <div className="page-card divide-y divide-edge overflow-hidden">
               {held.map((entry) => (
                 <div key={entry.studentId} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -312,13 +315,14 @@ export const ArchivePage: React.FC = () => {
         <div {...tabPanel('archive', 'sealed')}>
           <h2 className="text-sm font-semibold text-tx-primary mb-3">Sealed archive</h2>
 
+          {sealedFailed && !sealedData && <LoadError what="The sealed archive" onRetry={() => void loadSealed()} />}
           {sealedLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!sealedLoading && sealed.length === 0 && (
+          {sealedData && sealed.length === 0 && (
             <EmptyState
               icon={<ArchiveIcon className="h-10 w-10" />}
               title="Nothing archived yet"
@@ -326,7 +330,7 @@ export const ArchivePage: React.FC = () => {
             />
           )}
 
-          {!sealedLoading && groupedByYear.length > 0 && (
+          {sealedData && groupedByYear.length > 0 && (
             <div className="space-y-3">
               {groupedByYear.map(({ year, months }, yearIndex) => {
                 // Newest year (index 0) defaults open; every older year

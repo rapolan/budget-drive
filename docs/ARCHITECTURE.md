@@ -3680,7 +3680,7 @@ Three findings from #112.
 
 The boxes used to swap an emptied or 0 box for a hidden fallback (150, 24, 120…), so 0 could never be saved. Now:
 - What somebody typed stays until they save (`hooks/useSavedForm.ts`, General and Branding; fix/late-answers). TenantContext fetches the settings again on every tab focus and every five minutes, and that used to put the saved values back over the typed ones. A box nobody touched still follows the server.
-- The weekly hours (`WeeklyAvailabilityGrid`) ignore an answer for an instructor who is no longer the one picked. Before, a slow answer showed one instructor's hours under the other's name, and Save stored them there.
+- The weekly hours (`WeeklyAvailabilityGrid`) ignore an answer for an instructor who is no longer the one picked. Before, a slow answer showed one instructor's hours under the other's name, and Save stored them there. Hours that don't load: §137.
 - An emptied box is 0.
 - Save checks each box against its floor. A refused Save sends nothing, and shows the message under the box and in a "Not saved: …" line by the Save button. The messages update as you type.
 - The server applies the same rules, with the same wording, at the route layer (`validateNumberFloors` in `middleware/validate.ts`, on `PUT /tenant/settings` and `PUT /availability/settings`), so onboarding and API callers get the same 400.
@@ -6142,6 +6142,7 @@ All in `frontend/src/components/common/`, unless the table says so.
 | Something to turn on or off | `OnOffSwitch` | 44px to press | `OnOffSwitch.tsx` |
 | Sign-in, sign-up, invite, setup | `AuthPageShell` with `GlassInput` and `GlassSelect`: as high and as round as `WINDOW_FIELD`, with a label that moves up, or stands above the field (`labelAbove`) when it is too long for that | 48px, text 16px | `GlassInput.tsx`, `GlassSelect.tsx` |
 | The app's own name | `AppName`. It is in one place, `config/appName.ts`, and empty for now: then nothing is drawn | text 14px | `AppName.tsx` |
+| A list or number that didn't load | `LoadError`: "(what) didn't load." and "Try again" (§137) | | `home/ListCard.tsx` |
 | A card | the class `page-card` | §103 | `index.css` |
 | A window | `GlassWindow`, `Ask` | §133 | `GlassWindow.tsx` |
 
@@ -6244,6 +6245,18 @@ A page is 50 rows, at most 100.
 Left as it was: voiding the payment of a fee doesn't bring the fee back; "Last paid" also counts a payment that was voided later.
 
 Pictures: [phone, before and after](screenshots/payments-page-phone.webp), [laptop, before and after](screenshots/payments-page-laptop.webp), [the new pages](screenshots/payments-page-new.webp). Tests: TESTING.md §2.183.
+
+---
+
+## 137. Ask first, and a list that didn't load (fix/small-screen-fixes)
+
+**Review Queue.** "No-show" and "Cancelled" open the window that Home and Lessons use (`MarkLessonDialog`, §104): whose lesson, when, and the fee that follows from the school's own settings. "Mark all completed" asks with `Ask`: how many lessons, the day, each time and name, and that no fee is added. What is sent is the same as before. "Completed" for one lesson goes through at once, as before. A save that fails is said, in the window or in a message.
+
+**Weekly hours** (`WeeklyAvailabilityGrid`). Every instructor gets a grid of their own (`key`). When the hours don't load there is no grid and no Save, only "The weekly hours didn't load." with "Try again". A save that ends after another instructor was picked touches nothing on the screen.
+
+**A list that didn't load is not an empty list.** When the server fails and there is nothing from before, a page shows `LoadError`, never "No ... found". When older data is still there, that stays. It is on: Review Queue, Approvals, Vehicles, Instructors (also this month's numbers), Archive (three lists), Classroom (classes, a class's students, online, completed online, the teachers to choose from), Certificates (both worklists, the recorded list, the stock), Guardians, Scheduling (the instructors, time off).
+
+Pictures: [phone, before and after](screenshots/small-screen-fixes-phone.webp), [laptop, before and after](screenshots/small-screen-fixes-laptop.webp). Tests: TESTING.md §2.184.
 
 ---
 

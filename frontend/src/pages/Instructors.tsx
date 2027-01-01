@@ -22,6 +22,7 @@ import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 import { TableOrCards } from '@/components/common/TableOrCards';
 import { SearchField } from '@/components/common/SearchField';
+import { LoadError } from '@/components/home/ListCard';
 
 type StatusFilter = 'all' | 'active' | 'on_leave' | 'terminated';
 type ViewMode = 'table' | 'cards';
@@ -71,13 +72,14 @@ export const InstructorsPage: React.FC = () => {
     setTimeout(scrollToTable, 100);
   };
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['instructors'],
     queryFn: () => instructorsApi.getAll(),
   });
+  const failed = isError && !data;
 
   // Fetch lessons to calculate stats
-  const { data: lessonsData } = useQuery({
+  const { data: lessonsData, isError: lessonsFailed, refetch: loadLessons } = useQuery({
     queryKey: ['lessons'],
     queryFn: () => lessonsApi.getAll(1, 1000),
   });
@@ -299,8 +301,9 @@ export const InstructorsPage: React.FC = () => {
         }
       />
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Numbers of a list that didn't load would all be 0. */}
+      {!failed && lessonsFailed && !lessonsData && <LoadError what="The lessons of this month" onRetry={() => void loadLessons()} />}
+      {!failed && !(lessonsFailed && !lessonsData) && <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Active Instructors */}
         <div 
           className="page-card p-4 hover:shadow-md transition-shadow cursor-pointer group"
@@ -382,7 +385,7 @@ export const InstructorsPage: React.FC = () => {
             <p className="text-sm text-tx-muted">Licenses Expiring Soon</p>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Search */}
       <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Search by name, email, or phone..." clearName="Clear search" />
@@ -418,8 +421,10 @@ export const InstructorsPage: React.FC = () => {
         </div>
       </div>
 
+      {failed && <LoadError what="The instructors" onRetry={() => void refetch()} />}
+
       {/* Card View - Mobile Friendly */}
-      {viewMode === 'cards' && (
+      {!failed && viewMode === 'cards' && (
         <div ref={tableRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {isLoading ? (
             <div className="col-span-full py-12">
@@ -528,7 +533,7 @@ export const InstructorsPage: React.FC = () => {
       )}
 
       {/* Table */}
-      {viewMode === 'table' && (
+      {!failed && viewMode === 'table' && (
       <div ref={tableRef} className="page-card overflow-hidden">
         <div className="overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-edge">

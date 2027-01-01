@@ -202,6 +202,7 @@ describe('several at once', () => {
     answer('POST /lessons/l-1/complete', [earned({ badges: [{ badge: 'mile_one', how: 'first_lesson' }] })]);
     page(<ReviewQueuePage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Mark all completed' }));
+    press('Mark 1 completed');
     expect(within(await moment()).getByText('The Golden Ticket')).toBeInTheDocument();
     await settle(450);
     press('Done');

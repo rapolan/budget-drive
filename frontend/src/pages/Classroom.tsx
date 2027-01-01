@@ -11,6 +11,7 @@ import { CohortRoster } from '@/components/classroom/CohortRoster';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { StatusLabel } from '@/components/common/StatusLabel';
 import { tabPanel } from '@/components/common/tabPanel';
+import { LoadError } from '@/components/home/ListCard';
 
 const CURRICULUM_DAYS = [1, 2, 3, 4] as const;
 
@@ -36,20 +37,20 @@ export const ClassroomPage: React.FC = () => {
   const [selectedCohortId, setSelectedCohortId] = React.useState<string | null>(null);
   const [isCreating, setIsCreating] = React.useState(false);
 
-  const { data: cohortsData, isLoading: cohortsLoading } = useQuery({
+  const { data: cohortsData, isLoading: cohortsLoading, isError: cohortsFailed, refetch: loadCohorts } = useQuery({
     queryKey: ['classroom', 'cohorts'],
     queryFn: () => classroomApi.getCohorts(),
   });
-  const { data: instructorsData } = useQuery({
+  const { data: instructorsData, isError: instructorsFailed } = useQuery({
     queryKey: ['instructors'],
     queryFn: () => instructorsApi.getAll(),
   });
-  const { data: onlineData, isLoading: onlineLoading } = useQuery({
+  const { data: onlineData, isLoading: onlineLoading, isError: onlineFailed, refetch: loadOnline } = useQuery({
     queryKey: ['classroom', 'online-in-progress'],
     queryFn: () => classroomApi.getOnlineDeInProgress(),
     enabled: activeTab === 'online',
   });
-  const { data: onlineCompletedData, isLoading: onlineCompletedLoading } = useQuery({
+  const { data: onlineCompletedData, isLoading: onlineCompletedLoading, isError: onlineCompletedFailed, refetch: loadOnlineCompleted } = useQuery({
     queryKey: ['classroom', 'online-completed'],
     queryFn: () => classroomApi.getOnlineDeCompleted(),
     enabled: activeTab === 'online',
@@ -143,13 +144,14 @@ export const ClassroomPage: React.FC = () => {
 
       {activeTab === 'cohorts' && (
         <div {...tabPanel('classroom', 'cohorts')} className="space-y-6">
+          {cohortsFailed && !cohortsData && <LoadError what="The classes" onRetry={() => void loadCohorts()} />}
           {cohortsLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!cohortsLoading && cohorts.length === 0 && !isCreating && (
+          {cohortsData && cohorts.length === 0 && !isCreating && (
             <EmptyState
               icon={<GraduationCap className="h-10 w-10" />}
               title="No classes scheduled yet"
@@ -157,13 +159,14 @@ export const ClassroomPage: React.FC = () => {
             />
           )}
 
-          {!cohortsLoading && (cohorts.length > 0 || isCreating) && (
+          {(cohortsData || isCreating) && (cohorts.length > 0 || isCreating) && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left pane: cohort list */}
               <div className="lg:col-span-1 space-y-3">
                 {isCreating && (
                   <NewCohortForm
                     deTeachers={deTeachers}
+                    teachersFailed={instructorsFailed && !instructorsData}
                     onCancel={() => setIsCreating(false)}
                     onSubmit={(data) => createMutation.mutate(data)}
                     isPending={createMutation.isPending}
@@ -221,7 +224,7 @@ export const ClassroomPage: React.FC = () => {
               component the active list uses; CohortRoster itself switches
               to a read-only render once cohort.status === 'completed', so
               there's no separate "closed roster" component here. */}
-          {!cohortsLoading && completedCohorts.length > 0 && (
+          {cohortsData && completedCohorts.length > 0 && (
             <div className="pt-2">
               <h2 className="text-sm font-semibold text-tx-primary mb-3">Completed classes</h2>
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -274,13 +277,14 @@ export const ClassroomPage: React.FC = () => {
 
       {activeTab === 'online' && (
         <div {...tabPanel('classroom', 'online')}>
+          {onlineFailed && !onlineData && <LoadError what="The online students" onRetry={() => void loadOnline()} />}
           {onlineLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!onlineLoading && onlineInProgress.length === 0 && (
+          {onlineData && onlineInProgress.length === 0 && (
             <EmptyState
               icon={<GraduationCap className="h-10 w-10" />}
               title="Nothing in progress"
@@ -288,7 +292,7 @@ export const ClassroomPage: React.FC = () => {
             />
           )}
 
-          {!onlineLoading && onlineInProgress.length > 0 && (
+          {onlineData && onlineInProgress.length > 0 && (
             <div className="page-card divide-y divide-edge overflow-hidden">
               {onlineInProgress.map((entry) => (
                 <OnlineDeRow
@@ -308,6 +312,7 @@ export const ClassroomPage: React.FC = () => {
           {/* Completed (item 4) - browse/history only, newest first.
               Certificate issuance is handled entirely by the certificate
               worklist; no actions live here beyond viewing. */}
+          {onlineCompletedFailed && !onlineCompletedData && <div className="mt-4"><LoadError what="The completed online students" onRetry={() => void loadOnlineCompleted()} /></div>}
           {!onlineCompletedLoading && onlineCompleted.length > 0 && (
             <div className="mt-6">
               <h2 className="text-sm font-semibold text-tx-primary mb-3">Completed</h2>
@@ -385,6 +390,8 @@ const OnlineDeRow: React.FC<OnlineDeRowProps> = ({ entry, onSaveHours, onMarkCom
 
 interface NewCohortFormProps {
   deTeachers: { id: string; fullName: string }[];
+  /** The instructors didn't load: then nobody is said to be missing. */
+  teachersFailed: boolean;
   onCancel: () => void;
   onSubmit: (data: {
     name: string;
@@ -396,7 +403,7 @@ interface NewCohortFormProps {
   error: string | null;
 }
 
-const NewCohortForm: React.FC<NewCohortFormProps> = ({ deTeachers, onCancel, onSubmit, isPending, error }) => {
+const NewCohortForm: React.FC<NewCohortFormProps> = ({ deTeachers, teachersFailed, onCancel, onSubmit, isPending, error }) => {
   const [name, setName] = React.useState('');
   const [teacherInstructorId, setTeacherInstructorId] = React.useState('');
   const [capacity, setCapacity] = React.useState('20');
@@ -440,7 +447,8 @@ const NewCohortForm: React.FC<NewCohortFormProps> = ({ deTeachers, onCancel, onS
             <option key={t.id} value={t.id}>{t.fullName}</option>
           ))}
         </select>
-        {deTeachers.length === 0 && (
+        {teachersFailed && <p role="alert" className="text-sm text-status-danger-text mt-1">The teachers didn&apos;t load. Open this page again to choose one.</p>}
+        {!teachersFailed && deTeachers.length === 0 && (
           <p className="text-sm text-tx-muted mt-1">No instructors are flagged as DE teachers yet.</p>
         )}
       </div>

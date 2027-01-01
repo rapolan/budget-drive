@@ -37,7 +37,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Cancelling late (24 hours) | §9, **§46** | 2.75 | `services/lessonService.ts`, `utils/tenantTime.ts` |
 | Notes after a lesson | §72 | 2.105 | `services/lessonNoteVersions.ts`, `components/lessons/NoteHistory.tsx` |
 | The Lessons page: day, week, month, list | **§105** | 2.143, 2.145, 2.147, 2.166 | `pages/Lessons.tsx`, `components/calendar/MonthView.tsx`, `components/calendar/LessonsList.tsx` |
-| Weekly hours, time off, scheduling settings | §57, **§58**, §59 | 2.25, 2.86, 2.87, 2.88 | `services/availabilityService.ts`, `components/scheduling/WeeklyAvailabilityGrid.tsx`, `components/scheduling/TimeOffManager.tsx` |
+| Weekly hours, time off, scheduling settings | §57, **§58**, §59, §137 | 2.25, 2.86, 2.87, 2.88 | `services/availabilityService.ts`, `components/scheduling/WeeklyAvailabilityGrid.tsx`, `components/scheduling/TimeOffManager.tsx` |
 | Pickup ZIP and service areas | **§102**, §10 | 2.140, 2.36 | `utils/zipCode.ts`, `services/instructorServiceAreaService.ts` |
 
 ## Home
@@ -72,6 +72,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Subject | A | T | Main files |
 |---|---|---|---|
 | Balances and credit | §39, **§67** | 2.63, 2.99, 2.100 | `services/balanceService.ts`, `components/students/BalanceBox.tsx` |
+| Review Queue asks first; a list that didn't load | **§137**, §104 | 2.184, 2.29 | `pages/ReviewQueue.tsx`, `components/home/ListCard.tsx` |
 | The Payments page: tabs, one payment, By instructor | **§136** | 2.183 | `services/paymentsPageService.ts`, `pages/Payments.tsx`, `components/payments/page` |
 | Recording a payment | §44, §48 | 2.73, 2.77 | `services/paymentService.ts`, `components/payments/PaymentModal.tsx` |
 | Confirmed payments are locked | **§73**, §41, §107 | 2.177, 2.106 | `utils/paymentLock.ts`, `services/paymentAudit.ts` |

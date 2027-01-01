@@ -26,6 +26,7 @@ import { FilterButton } from '@/components/common/FilterButton';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { TableOrCards } from '@/components/common/TableOrCards';
 import { tabPanel } from '@/components/common/tabPanel';
+import { LoadError } from '@/components/home/ListCard';
 
 // The page's sections (§74): the existing log and worklists, the stock of
 // blank forms, and recording an instructor's worksheet.
@@ -116,12 +117,12 @@ export const CertificatesPage: React.FC = () => {
   // stack of paper they're holding, not by when students finished.
   const [worklistInstructorId, setWorklistInstructorId] = React.useState<string>('all');
 
-  const { data: worklistData, isLoading: worklistLoading } = useQuery({
+  const { data: worklistData, isLoading: worklistLoading, isError: worklistFailed, refetch: loadWorklist } = useQuery({
     queryKey: ['certificates', 'worklist'],
     queryFn: () => certificatesApi.getWorklist(),
     enabled: programTab === 'btw',
   });
-  const { data: deWorklistData, isLoading: deWorklistLoading } = useQuery({
+  const { data: deWorklistData, isLoading: deWorklistLoading, isError: deWorklistFailed, refetch: loadDeWorklist } = useQuery({
     queryKey: ['certificates', 'de-worklist'],
     queryFn: () => certificatesApi.getDeWorklist(),
     enabled: programTab === 'de',
@@ -196,7 +197,7 @@ export const CertificatesPage: React.FC = () => {
     isLogViewMode
   );
 
-  const { data: logData, isLoading: logLoading } = useQuery({
+  const { data: logData, isLoading: logLoading, isError: logFailed, refetch: loadLog } = useQuery({
     queryKey: ['certificates', 'log'],
     queryFn: () => certificatesApi.getLog(),
   });
@@ -407,13 +408,14 @@ export const CertificatesPage: React.FC = () => {
             )}
           </div>
 
+          {worklistFailed && !worklistData && <LoadError what="The students waiting for a certificate" onRetry={() => void loadWorklist()} />}
           {worklistLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!worklistLoading && worklist.length === 0 && (
+          {worklistData && worklist.length === 0 && (
             <EmptyState
               icon={<Award className="h-10 w-10" />}
               title="Nothing awaiting a certificate"
@@ -421,7 +423,7 @@ export const CertificatesPage: React.FC = () => {
             />
           )}
 
-          {!worklistLoading && worklist.length > 0 && filteredWorklist.length === 0 && (
+          {worklistData && worklist.length > 0 && filteredWorklist.length === 0 && (
             <EmptyState
               icon={<Award className="h-10 w-10" />}
               title="Nothing awaiting a certificate for this instructor"
@@ -429,7 +431,7 @@ export const CertificatesPage: React.FC = () => {
             />
           )}
 
-          {!worklistLoading && filteredWorklist.length > 0 && (
+          {worklistData && filteredWorklist.length > 0 && (
             <div className="page-card divide-y divide-edge overflow-hidden">
               {filteredWorklist.map((entry) => (
                 <WorklistRow
@@ -476,13 +478,14 @@ export const CertificatesPage: React.FC = () => {
             )}
           </div>
 
+          {deWorklistFailed && !deWorklistData && <LoadError what="The students waiting for a certificate" onRetry={() => void loadDeWorklist()} />}
           {deWorklistLoading && (
             <div className="flex justify-center py-12">
               <LoadingSpinner />
             </div>
           )}
 
-          {!deWorklistLoading && deWorklist.length === 0 && (
+          {deWorklistData && deWorklist.length === 0 && (
             <EmptyState
               icon={<Award className="h-10 w-10" />}
               title="Nothing ready for issuance"
@@ -490,7 +493,7 @@ export const CertificatesPage: React.FC = () => {
             />
           )}
 
-          {!deWorklistLoading && deWorklist.length > 0 && filteredDeWorklist.length === 0 && (
+          {deWorklistData && deWorklist.length > 0 && filteredDeWorklist.length === 0 && (
             <EmptyState
               icon={<Award className="h-10 w-10" />}
               title="Nothing ready for issuance for this instructor"
@@ -498,7 +501,7 @@ export const CertificatesPage: React.FC = () => {
             />
           )}
 
-          {!deWorklistLoading && filteredDeWorklist.length > 0 && (
+          {deWorklistData && filteredDeWorklist.length > 0 && (
             <div className="page-card divide-y divide-edge overflow-hidden">
               {filteredDeWorklist.map((entry) => (
                 <DeWorklistRow
@@ -559,13 +562,14 @@ export const CertificatesPage: React.FC = () => {
           </div>
         </div>
 
+        {logFailed && !logData && <LoadError what="The certificates" onRetry={() => void loadLog()} />}
         {logLoading && (
           <div className="flex justify-center py-12">
             <LoadingSpinner />
           </div>
         )}
 
-        {!logLoading && log.length === 0 && (
+        {logData && log.length === 0 && (
           <EmptyState
             icon={<Award className="h-10 w-10" />}
             title="No certificates recorded yet"
@@ -573,7 +577,7 @@ export const CertificatesPage: React.FC = () => {
           />
         )}
 
-        {!logLoading && log.length > 0 && filteredLog.length === 0 && (
+        {logData && log.length > 0 && filteredLog.length === 0 && (
           <EmptyState
             icon={<Award className="h-10 w-10" />}
             title="Nothing recorded for this instructor"
@@ -581,7 +585,7 @@ export const CertificatesPage: React.FC = () => {
           />
         )}
 
-        {!logLoading && filteredLog.length > 0 && logViewMode === 'table' && (
+        {logData && filteredLog.length > 0 && logViewMode === 'table' && (
           <div className="page-card relative overflow-hidden overflow-x-auto overscroll-x-contain">
             <table className="w-full">
               <thead className="bg-surface/8">
@@ -638,7 +642,7 @@ export const CertificatesPage: React.FC = () => {
           </div>
         )}
 
-        {!logLoading && filteredLog.length > 0 && logViewMode === 'cards' && (
+        {logData && filteredLog.length > 0 && logViewMode === 'cards' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredLog.map((entry) => (
               <div key={entry.id} className="page-card p-4">

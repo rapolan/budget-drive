@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Copy } from 'lucide-react';
 import { schedulingApi } from '@/api';
 import { WeekDayAvailabilityInput } from '@/types';
 import { Button } from '@/components/common';
 import { formatHours } from '@/utils/formatHours';
 import { WINDOW_FIELD } from '@/components/common/windowLook';
+import { LoadError } from '@/components/home/ListCard';
 import { logProblem } from '@/utils/logProblem';
 
 interface WeeklyAvailabilityGridProps {
@@ -70,7 +71,10 @@ function weeksEqual(a: DayRow[], b: DayRow[]): boolean {
   });
 }
 
-export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
+/** A new one for each instructor: nothing of the one picked before is left, and an answer or a save that comes late changes nothing here. */
+export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = (props) => <WeekOfInstructor key={props.instructorId} {...props} />;
+
+const WeekOfInstructor: React.FC<WeeklyAvailabilityGridProps> = ({
   instructorId,
   onUpdate,
 }) => {
@@ -78,8 +82,18 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
   const [savedDays, setSavedDays] = useState<DayRow[]>(blankWeek());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** Their hours didn't load: no grid, and so nothing to save. */
+  const [failed, setFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [defaultMaxStudents, setDefaultMaxStudents] = useState(3);
+
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!instructorId) return;
@@ -108,7 +122,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
   const loadWeek = async (stillCurrent: () => boolean) => {
     try {
       setLoading(true);
-      setError(null);
+      setFailed(false);
       const rows = await schedulingApi.getInstructorAvailability(instructorId);
       if (!stillCurrent()) return;
 
@@ -129,8 +143,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
       setSavedDays(week);
     } catch (err) {
       if (!stillCurrent()) return;
-      const apiError = err as { response?: { data?: { error?: string } } };
-      setError(apiError.response?.data?.error || 'Failed to load availability');
+      setFailed(true);
       logProblem('Error loading availability:', err);
     } finally {
       if (stillCurrent()) setLoading(false);
@@ -184,6 +197,8 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
       );
 
       const saved = await schedulingApi.setWeekAvailability(instructorId, payload);
+      // Another instructor is on the screen now: leave theirs alone.
+      if (!shown.current) return;
 
       const week = blankWeek();
       for (const row of saved) {
@@ -233,6 +248,8 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
       </div>
     );
   }
+
+  if (failed) return <LoadError what="The weekly hours" onRetry={() => void loadWeek(() => true)} />;
 
   return (
     <div className="space-y-4">

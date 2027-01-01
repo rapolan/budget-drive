@@ -1,10 +1,18 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, UserX, XCircle, ClipboardCheck } from 'lucide-react';
 import { dashboardApi, lessonsApi } from '@/api';
 import type { ReviewQueueDay, ReviewQueueLesson } from '@/api/dashboard';
-import { BackButton, Button, EmptyState, LoadingSpinner, PageHeader } from '@/components/common';
+import { BackButton, Button, EmptyState, LoadingSpinner, PageHeader, ToastContainer } from '@/components/common';
+import { Ask } from '@/components/common/Ask';
+import { LoadError } from '@/components/home/ListCard';
+import { MarkLessonDialog, type MarkRequest } from '@/components/home/MarkLessonDialog';
 import { useBadgeMoment } from '@/contexts/badgeMoment';
+import { useSchoolClock } from '@/hooks/useSchoolClock';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { useToast } from '@/hooks/useToast';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { count } from '@/utils/paymentWords';
 import { formatShortDate, format12Hour } from '@/utils/timeFormat';
 import { StatusLabel } from '@/components/common/StatusLabel';
 
@@ -12,11 +20,22 @@ import { StatusLabel } from '@/components/common/StatusLabel';
  * Lessons whose end time has passed but are still 'scheduled', grouped by
  * day, most overdue first. Every lesson previously stayed 'scheduled'
  * forever - this is the queue that closes them out.
+ *
+ * No-show, Cancelled and "Mark all completed" ask first (docs/ARCHITECTURE.md
+ * §137): the first two in the window that Home and Lessons ask in, which also
+ * says which fee follows.
  */
 export const ReviewQueuePage: React.FC = () => {
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const pageRef = useRef<HTMLDivElement>(null);
+  const clock = useSchoolClock();
+  const { toasts, error: toastError, removeToast } = useToast();
+  const [marking, setMarking] = useState<MarkRequest | null>(null);
+  const [allOf, setAllOf] = useState<ReviewQueueDay | null>(null);
+  const sendOnce = useSendOnce();
+
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['dashboard', 'review-queue'],
     queryFn: () => dashboardApi.getReviewQueue(),
   });
@@ -38,41 +57,41 @@ export const ReviewQueuePage: React.FC = () => {
   const completeMutation = useMutation({
     mutationFn: (id: string) => lessonsApi.complete(id),
     onSuccess: completed,
-  });
-  const noShowMutation = useMutation({
-    mutationFn: (id: string) => lessonsApi.noShow(id),
-    onSuccess: invalidate,
-  });
-  const cancelMutation = useMutation({
-    mutationFn: (id: string) => lessonsApi.cancel(id),
-    onSuccess: invalidate,
+    onError: (err) => {
+      // Somebody else may have marked it meanwhile.
+      invalidate();
+      toastError('The lesson was not marked', apiErrorMessage(err, 'Please try again.'));
+    },
   });
   const completeAllMutation = useMutation({
     mutationFn: (date: string) => dashboardApi.completeAllInDay(date),
-    onSuccess: completed,
+    onSuccess: (answer) => {
+      completed(answer);
+      setAllOf(null);
+    },
+    onError: invalidate,
   });
 
-  const anyActionPending =
-    completeMutation.isPending ||
-    noShowMutation.isPending ||
-    cancelMutation.isPending ||
-    completeAllMutation.isPending;
+  const anyActionPending = completeMutation.isPending || completeAllMutation.isPending;
+  const ask = ({ studentName, instructorName, ...lesson }: ReviewQueueLesson, action: 'noShow' | 'cancel') =>
+    setMarking({ lesson: { ...lesson, student: studentName, instructor: instructorName }, action });
 
   return (
-    <div className="space-y-6">
+    <div ref={pageRef} tabIndex={-1} className="space-y-6 focus:outline-none">
       <PageHeader
         back={<BackButton to="/" />}
         title="Review Queue"
         subtitle="Past lessons that still need a status - mark each Completed, No-show, or Cancelled."
       />
 
+      {isError && !data && <LoadError what="The lessons to review" onRetry={() => void refetch()} />}
       {isLoading && (
         <div className="flex justify-center py-12">
           <LoadingSpinner />
         </div>
       )}
 
-      {!isLoading && days.length === 0 && (
+      {data && days.length === 0 && (
         <EmptyState
           icon={<ClipboardCheck className="h-10 w-10" />}
           title="Nothing to review"
@@ -80,7 +99,7 @@ export const ReviewQueuePage: React.FC = () => {
         />
       )}
 
-      {!isLoading && days.length > 0 && (
+      {data && days.length > 0 && (
         <div className="space-y-5">
           {days.map(day => (
             <ReviewQueueDayGroup
@@ -88,13 +107,40 @@ export const ReviewQueuePage: React.FC = () => {
               day={day}
               disabled={anyActionPending}
               onComplete={id => completeMutation.mutate(id)}
-              onNoShow={id => noShowMutation.mutate(id)}
-              onCancel={id => cancelMutation.mutate(id)}
-              onCompleteAll={date => completeAllMutation.mutate(date)}
+              onNoShow={lesson => ask(lesson, 'noShow')}
+              onCancel={lesson => ask(lesson, 'cancel')}
+              onCompleteAll={() => {
+                completeAllMutation.reset();
+                setAllOf(day);
+              }}
             />
           ))}
         </div>
       )}
+
+      {marking && (
+        <MarkLessonDialog {...marking} clock={clock} fallbackRef={pageRef} onClose={() => setMarking(null)} onMarked={() => { invalidate(); setMarking(null); }} />
+      )}
+      {allOf && (
+        <Ask
+          question={`Mark ${count(allOf.lessons.length, 'lesson')} completed?`}
+          no="Not now"
+          yes={`Mark ${allOf.lessons.length} completed`}
+          mild
+          loading={completeAllMutation.isPending}
+          problem={completeAllMutation.isError ? apiErrorMessage(completeAllMutation.error, 'That didn\'t save. Check the list and try again.') : null}
+          onNo={() => setAllOf(null)}
+          onYes={() => void sendOnce(() => completeAllMutation.mutateAsync(allOf.date))}
+          fallbackRef={pageRef}
+        >
+          <p className="font-semibold text-tx-primary">{formatShortDate(allOf.date)}</p>
+          <ul className="mt-1">
+            {allOf.lessons.map((lesson) => <li key={lesson.id}>{format12Hour(lesson.startTime)}, {lesson.studentName}</li>)}
+          </ul>
+          <p className="mt-2">Their hours count for the students. No fee is added.</p>
+        </Ask>
+      )}
+      <ToastContainer toasts={toasts} onClose={removeToast} />
     </div>
   );
 };
@@ -103,9 +149,9 @@ interface ReviewQueueDayGroupProps {
   day: ReviewQueueDay;
   disabled: boolean;
   onComplete: (id: string) => void;
-  onNoShow: (id: string) => void;
-  onCancel: (id: string) => void;
-  onCompleteAll: (date: string) => void;
+  onNoShow: (lesson: ReviewQueueLesson) => void;
+  onCancel: (lesson: ReviewQueueLesson) => void;
+  onCompleteAll: () => void;
 }
 
 const ReviewQueueDayGroup: React.FC<ReviewQueueDayGroupProps> = ({
@@ -138,7 +184,7 @@ const ReviewQueueDayGroup: React.FC<ReviewQueueDayGroupProps> = ({
           variant="secondary"
           size="sm"
           disabled={disabled}
-          onClick={() => onCompleteAll(day.date)}
+          onClick={onCompleteAll}
         >
           Mark all completed
         </Button>
@@ -151,8 +197,8 @@ const ReviewQueueDayGroup: React.FC<ReviewQueueDayGroupProps> = ({
             lesson={lesson}
             disabled={disabled}
             onComplete={() => onComplete(lesson.id)}
-            onNoShow={() => onNoShow(lesson.id)}
-            onCancel={() => onCancel(lesson.id)}
+            onNoShow={() => onNoShow(lesson)}
+            onCancel={() => onCancel(lesson)}
           />
         ))}
       </div>

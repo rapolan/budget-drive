@@ -10,6 +10,7 @@ import {
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { Tabs, type TabItem } from '@/components/common/Tabs';
 import { tabPanel } from '@/components/common/tabPanel';
+import { LoadError } from '@/components/home/ListCard';
 
 type Tab = 'availability' | 'timeoff' | 'calendar';
 
@@ -19,7 +20,7 @@ export const SchedulingPage: React.FC = () => {
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Fetch instructors for the dropdown
-  const { data: instructorsResponse } = useQuery({
+  const { data: instructorsResponse, isError, refetch } = useQuery({
     queryKey: ['instructors'],
     queryFn: () => instructorsApi.getAll(),
   });
@@ -58,6 +59,7 @@ export const SchedulingPage: React.FC = () => {
             </option>
           ))}
         </select>
+        {isError && !instructorsResponse && <LoadError what="The instructors" inCard onRetry={() => void refetch()} />}
         <p className="text-sm text-tx-muted mt-1">
           Choose an instructor to manage their availability, time off, and calendar settings
         </p>
@@ -92,7 +94,7 @@ export const SchedulingPage: React.FC = () => {
             <div>
               {selectedInstructorId ? (
                 <TimeOffManager
-                  key={`timeoff-${refreshKey}`}
+                  key={`timeoff-${selectedInstructorId}-${refreshKey}`}
                   instructorId={selectedInstructorId}
                   allowApproval={true}
                   onUpdate={handleRefresh}

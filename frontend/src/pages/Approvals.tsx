@@ -24,6 +24,7 @@ import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 import { Tabs, type TabItem } from '@/components/common/Tabs';
 import { tabPanel } from '@/components/common/tabPanel';
+import { LoadError } from '@/components/home/ListCard';
 
 /**
  * Approvals (docs/ARCHITECTURE.md §73).
@@ -62,10 +63,11 @@ export const ApprovalsPage: React.FC = () => {
   const [view, setView] = useState<ApprovalView>(tabs[0].value);
   const canDecide = view === 'waiting';
 
-  const { data: requests = [], isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['approvals', 'list', view],
     queryFn: () => approvalsApi.list(view),
   });
+  const requests = data ?? [];
 
   return (
     <div className="space-y-6">
@@ -82,13 +84,14 @@ export const ApprovalsPage: React.FC = () => {
       {tabs.length > 1 && <Tabs name="approvals" items={tabs} activeValue={view} onChange={setView} aria-label="Approvals" />}
 
       <div {...(tabs.length > 1 && tabPanel('approvals', view))}>
+      {isError && !data && <LoadError what="The requests" onRetry={() => void refetch()} />}
       {isLoading && (
         <div className="flex justify-center py-12">
           <LoadingSpinner />
         </div>
       )}
 
-      {!isLoading && requests.length === 0 && (
+      {data && requests.length === 0 && (
         <EmptyState
           icon={<ClipboardCheck className="h-10 w-10" />}
           title={view === 'waiting' ? 'Nothing waiting' : 'No requests'}
@@ -102,7 +105,7 @@ export const ApprovalsPage: React.FC = () => {
         />
       )}
 
-      {!isLoading && requests.length > 0 && (
+      {data && requests.length > 0 && (
         <ul className="space-y-3">
           {requests.map((r) => (
             <li key={r.id}>

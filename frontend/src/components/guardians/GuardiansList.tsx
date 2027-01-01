@@ -6,6 +6,7 @@ import type { Guardian } from '@/types';
 import { EmptyState, LoadingSpinner } from '@/components/common';
 import { Button } from '@/components/common/Button';
 import { SearchField } from '@/components/common/SearchField';
+import { LoadError } from '@/components/home/ListCard';
 
 interface GuardiansListProps {
   onSelect: (guardian: Guardian) => void;
@@ -15,7 +16,7 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['guardians', currentPage],
     queryFn: () => guardiansApi.getAll(currentPage, 50),
   });
@@ -64,6 +65,12 @@ export const GuardiansList: React.FC<GuardiansListProps> = ({ onSelect }) => {
               <tr>
                 <td colSpan={2} className="py-12">
                   <LoadingSpinner />
+                </td>
+              </tr>
+            ) : isError && !data ? (
+              <tr>
+                <td colSpan={2} className="py-2">
+                  <LoadError what="The guardians" inCard onRetry={() => void refetch()} />
                 </td>
               </tr>
             ) : filteredGuardians.length === 0 ? (

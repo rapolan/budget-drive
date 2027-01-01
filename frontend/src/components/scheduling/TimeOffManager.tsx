@@ -10,6 +10,7 @@ import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { StatusLabel } from '@/components/common/StatusLabel';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { logProblem } from '@/utils/logProblem';
+import { LoadError } from '@/components/home/ListCard';
 
 /**
  * A time-off start/end date is a DATE column - a calendar day with no time
@@ -44,6 +45,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
   const sendOnce = useSendOnce();
+  const [failed, setFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved'>('all');
@@ -69,6 +71,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
   const loadTimeOffs = async () => {
     try {
       setLoading(true);
+      setFailed(false);
       setError(null);
 
       let data: InstructorTimeOff[];
@@ -92,7 +95,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
       );
     } catch (err: any) {
       logProblem('Error loading time offs:', err);
-      setError(err.response?.data?.error || 'Failed to load time off requests');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -344,7 +347,9 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
       )}
 
       <div className="bg-surface rounded-lg shadow overflow-x-auto overscroll-x-contain">
-        {timeOffs.length === 0 ? (
+        {failed ? (
+          <LoadError what="The time off" inCard onRetry={() => void loadTimeOffs()} />
+        ) : timeOffs.length === 0 ? (
           <div className="text-center py-8 text-tx-muted">
             {filterStatus === 'all'
               ? 'No time off requests found.'
