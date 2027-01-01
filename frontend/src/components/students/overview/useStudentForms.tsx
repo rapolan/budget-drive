@@ -16,6 +16,7 @@ import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
 import type { MenuRow, MenuTask, StudentMenuContent } from '@/components/students/menu/StudentMenu';
+import { ProgramsWindow } from '@/components/students/programs/ProgramsWindow';
 import { StudentModal, type GuardianPrefill } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
 import { useBackCloses } from '@/hooks/useBackCloses';
@@ -37,6 +38,7 @@ export type Panel =
   | { kind: 'filters' }
   | { kind: 'call'; student: OverviewStudent; followUp: boolean }
   | { kind: 'pay' | 'fees' | 'drop' | 'delete' | 'payments' | 'refund' | 'writeOff'; student: Student }
+  | { kind: 'programs'; student: Student }
   | { kind: 'finish'; student: Student; enrollmentId: string; program?: string }
   | { kind: 'addHours'; student: OverviewStudent; enrollmentId: string }
   | { kind: 'removeHours'; student: OverviewStudent; enrollmentId: string; entry: OtherSchoolHours }
@@ -175,7 +177,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
       case 'add':
         if (student.reason?.code === 'no_birth_date') return openPart(student, 'permit');
         if (student.reason?.code === 'no_guardian') return openPart(student, 'contact', { addGuardian: true });
-        return openRecord(student, 'enrollments');
+        return show({ kind: 'programs', student });
       case 'finish': {
         const done = student.reason?.code === 'class_done' ? 'de' : 'btw';
         const item = finishItems(student).find((i) => i.key === `complete-${done}`);
@@ -312,6 +314,9 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
       )}
       {panel?.kind === 'fees' && (
         <MarkFeesPaidDialog studentId={panel.student.id} studentName={studentName(panel.student)} onClose={close} fallbackRef={pageRef} />
+      )}
+      {panel?.kind === 'programs' && (
+        <ProgramsWindow student={findNow(panel.student.id) ?? panel.student} viewer={viewer} fallbackRef={pageRef} onClose={close} onBirthDate={() => openPart(panel.student, 'permit')} />
       )}
       {panel?.kind === 'finish' && (
         <FinishDialog

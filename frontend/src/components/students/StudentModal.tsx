@@ -1,17 +1,17 @@
 import React, { useState, useEffect, useId, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient, useQuery, useQueries } from '@tanstack/react-query';
-import { X, Phone, Mail, MapPin, CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck, LogOut } from 'lucide-react';
-import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, certificatesApi, classroomApi, dashboardApi, approvalsApi } from '@/api';
+import { Phone, Mail, MapPin, CheckCircle, AlertCircle, FileText, Users, Plus, Search, GraduationCap, DollarSign, UserCheck, LogOut } from 'lucide-react';
+import { studentsApi, lessonsApi, instructorsApi, guardiansApi, feeFlagsApi, enrollmentsApi, classroomApi, dashboardApi, approvalsApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
-import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, ProgramType, StudentChanges } from '@/types';
+import type { Student, CreateStudentInput, Guardian, GuardianCandidate, GuardianRelationship, Lesson, StudentChanges } from '@/types';
 import { changesOf, pickupUnused, withOldAddress } from './edit/studentChanges';
 import { isChanged, same, type Values } from '@/utils/formChanges';
 import { StudentProgressCard } from './StudentProgressCard';
 import { ShortHoursWarning } from './ShortHoursWarning';
 import { LessonHistoryTimeline } from './LessonHistoryTimeline';
 import { GuardianSubPanel, type DisplayGuardian } from './GuardianSubPanel';
-import { EnrollmentSubPanel } from './EnrollmentSubPanel';
+import { StudentPrograms } from './programs/StudentPrograms';
 import { CloseOutPanel } from './CloseOutPanel';
 import { DropStudentDialog } from './DropStudentDialog';
 import { BalanceBox } from './BalanceBox';
@@ -41,7 +41,7 @@ import { useSendOnce } from '@/hooks/useSendOnce';
 import { shortHours } from '@/utils/drivingHours';
 import { isReadyToMarkComplete } from '@/utils/studentActionEligibility';
 import { getNeedsAttentionReasons } from '@/utils/studentStatus';
-import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { feeWithOwner } from '@/utils/lessonFees';
 import { StatusLabel } from '@/components/common/StatusLabel';
@@ -209,24 +209,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     });
   };
 
-  // Shared banner for the three backend DOB_REQUIRED gates (complete,
-  // record certificate, generate transcript) - same message/link
-  // everywhere rather than three independently-worded copies.
-  const renderDobRequiredNotice = () => (
-    <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-start gap-2">
-      <AlertCircle className="h-4 w-4 text-status-warning-text mt-0.5 flex-shrink-0" />
-      <div className="flex-1">
-        <p className="text-sm text-status-warning-text">Add this student&apos;s date of birth to continue.</p>
-        <Button
-          variant="ghost" size="sm" className="-ml-3 !text-status-warning-text underline"
-          onClick={goToDobField}
-        >
-          Go to Details tab
-        </Button>
-      </div>
-    </div>
-  );
-
   // Get default hours from tenant settings (California default is 6)
   // Number(): Postgres numeric arrives as "6.00" - the box must show 6 (section 91).
   const defaultHoursRequired = defaultHoursOf(settings);
@@ -289,7 +271,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     enabled: isEditing && !!student && (activeTab === 'enrollments' || canCloseOut || canSeeMoney),
   });
   const closeOutAvailable = (studentDetailData?.data ?? student)?.closeOutAvailable === true;
-  const hasCompletedInternalDe = studentDetailData?.data?.hasCompletedInternalDe ?? false;
   // Drop student (§67) - opened from the header.
   const [isClosingOut, setIsClosingOut] = useState(false);
 
@@ -906,8 +887,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   // Enrollments tab (Item 4) - add / complete / reopen. "Add" is always an
   // explicit two-step action: a click reveals the form (isAddingProgramType),
   // nothing is sent until the form's own "Add enrollment" button is clicked.
-  const [isAddingProgramType, setIsAddingProgramType] = useState<ProgramType | null>(null);
-  const [completingEnrollmentId, setCompletingEnrollmentId] = useState<string | null>(null);
+  /** "Mark Complete" at the top: the step opens on the Enrollments tab. */
+  const [completing, setCompleting] = useState<{ id: string } | undefined>();
   // Too few driving hours: said before completing, never a refusal (ARCHITECTURE §122).
   const shortOf = (enrollmentId: string | null | undefined) => {
     if (!student || !enrollmentId) return null;
@@ -916,176 +897,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     const progress = enrollment?.progress ?? (student.activeEnrollment?.id === enrollmentId ? student.progress : undefined);
     return enrollment?.programType === 'driver_education' ? null : shortHours(progress, student, tenantNow?.today);
   };
-  const completingShort = shortOf(completingEnrollmentId);
   const turned18Short = shortOf(student?.activeEnrollment?.id);
-
-  // Reopen is a guarded write server-side (requires a reason, owner/admin
-  // only) - the UI mirrors that: a confirm step naming the consequences up
-  // front (certificateExists is only known AFTER the call - the backend has
-  // no pre-flight check endpoint - so the warning is stated generically in
-  // the confirm step, then surfaced concretely if the response confirms a
-  // certificate exists; the endpoint does NOT touch the certificate itself).
-  const [reopeningEnrollmentId, setReopeningEnrollmentId] = useState<string | null>(null);
-  // What the box was opened for: its words stay when a refusal reads the programs again.
-  const [reopeningWithdrawn, setReopeningWithdrawn] = useState(false);
-  const [reopenReason, setReopenReason] = useState('');
-  const [reopenedCertificateNotice, setReopenedCertificateNotice] = useState<string | null>(null);
-
-  const invalidateEnrollmentQueries = () => {
-    queryClient.invalidateQueries({ queryKey: ['students', student?.id, 'enrollments'] });
-    queryClient.invalidateQueries({ queryKey: ['students'] });
-  };
-
-  // Only fetched while actively adding a driver_education enrollment - the
-  // "join a class" picker's data source. Cohort CREATION never happens
-  // here, only from the Classroom page - this is read-only.
-  const { data: joinableCohortsData } = useQuery({
-    queryKey: ['classroom', 'cohorts'],
-    queryFn: () => classroomApi.getCohorts(),
-    enabled: isAddingProgramType === 'driver_education',
-  });
-  const joinableCohorts = useMemo(
-    () => (joinableCohortsData?.data || []).filter((c) => c.status !== 'cancelled' && c.enrolledCount < c.capacity),
-    [joinableCohortsData]
-  );
-
-  const createEnrollmentMutation = useMutation({
-    mutationFn: async (data: {
-      programType: ProgramType;
-      hoursRequired?: number;
-      manualCompletedHours?: number;
-      deDeliveryMode?: 'classroom' | 'online';
-      joinCohortId?: string;
-      totalCost?: number;
-    }) => {
-      const { joinCohortId, ...enrollmentData } = data;
-      const response = await enrollmentsApi.create(student!.id, enrollmentData);
-      // Joining is a second, explicit step against the just-created
-      // enrollment's own id - never implicit, and never bundled into the
-      // enrollment-creation endpoint itself.
-      if (joinCohortId && response.data) {
-        await classroomApi.joinCohort(joinCohortId, response.data.id);
-      }
-      return response;
-    },
-    onSuccess: () => {
-      invalidateEnrollmentQueries();
-      queryClient.invalidateQueries({ queryKey: ['classroom', 'cohorts'] });
-      setIsAddingProgramType(null);
-    },
-  });
-
-  // Directional DE -> BTW (item 5) - a distinct action from the generic
-  // "Add driver training enrollment" flow above: it can carry a permit and
-  // an external-DE-completion stamp, written atomically server-side in one
-  // transaction (enrollmentsApi.enrollInBtw / enrollInBtw service function).
-  const [isEnrollingBtw, setIsEnrollingBtw] = useState(false);
-  const enrollInBtwMutation = useMutation({
-    mutationFn: (data: Parameters<typeof enrollmentsApi.enrollInBtw>[1]) =>
-      enrollmentsApi.enrollInBtw(student!.id, data),
-    onSuccess: () => {
-      invalidateEnrollmentQueries();
-      queryClient.invalidateQueries({ queryKey: ['students', student?.id, 'detail'] });
-      setIsEnrollingBtw(false);
-    },
-  });
-
-  // No reason on the complete path (item 1) - enrollmentsApi.complete's
-  // reason parameter is optional; only reopen/withdraw require one.
-  const completeEnrollmentMutation = useMutation({
-    mutationFn: ({ id }: { id: string }) => enrollmentsApi.complete(id),
-    onSuccess: (answer) => {
-      invalidateEnrollmentQueries();
-      setCompletingEnrollmentId(null);
-      celebrate(answer);
-    },
-  });
-  const completeEnrollmentIsDobRequired = apiErrorCode(completeEnrollmentMutation.error) === 'DOB_REQUIRED';
-
-  const reopenEnrollmentMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => enrollmentsApi.reopen(id, reason),
-    onSuccess: (response) => {
-      invalidateEnrollmentQueries();
-      setReopeningEnrollmentId(null);
-      setReopenReason('');
-      if (response.data?.certificateExists) {
-        setReopenedCertificateNotice(
-          'This enrollment had an issued certificate. Reopening did NOT void, unlink, or otherwise change that certificate - handle it separately.'
-        );
-      }
-    },
-    // Refused: the program is not what this window says (reopened, archived).
-    onError: invalidateEnrollmentQueries,
-  });
-
-  // Withdraw is a guarded write server-side (requires a reason, owner/admin
-  // only) - same shape as reopen. Only callable on an active enrollment.
-  const [withdrawingEnrollmentId, setWithdrawingEnrollmentId] = useState<string | null>(null);
-  const [withdrawReason, setWithdrawReason] = useState('');
-
-  const withdrawEnrollmentMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => enrollmentsApi.withdraw(id, reason),
-    onSuccess: () => {
-      invalidateEnrollmentQueries();
-      setWithdrawingEnrollmentId(null);
-      setWithdrawReason('');
-    },
-    // Refused: the program changed meanwhile.
-    onError: invalidateEnrollmentQueries,
-  });
-
-  // Recording a certificate has NO age check - available for any completed
-  // enrollment, not just the ones the certificates worklist surfaces.
-  const [recordingCertificateEnrollmentId, setRecordingCertificateEnrollmentId] = useState<string | null>(null);
-  const [certificateSerialNumber, setCertificateSerialNumber] = useState('');
-  const [certificateIssueDate, setCertificateIssueDate] = useState('');
-
-  const { data: certificatesData } = useQuery({
-    queryKey: ['students', student?.id, 'certificates', enrollments.map(e => e.id).join(',')],
-    queryFn: () => certificatesApi.getForEnrollments(enrollments.map(e => e.id)),
-    enabled: isEditing && activeTab === 'enrollments' && !!student && enrollments.length > 0,
-  });
-  const certificatesByEnrollmentId = certificatesData?.data ?? {};
-
-  const recordCertificateMutation = useMutation({
-    mutationFn: ({ id, serialNumber, issueDate }: { id: string; serialNumber: string; issueDate: string }) =>
-      certificatesApi.record(id, { serialNumber, issueDate }),
-    onSuccess: () => {
-      invalidateEnrollmentQueries();
-      queryClient.invalidateQueries({ queryKey: ['students', student?.id, 'certificates'] });
-      setRecordingCertificateEnrollmentId(null);
-      setCertificateSerialNumber('');
-      setCertificateIssueDate('');
-    },
-    onError: invalidateEnrollmentQueries,
-  });
-  const recordCertificateIsDobRequired = apiErrorCode(recordCertificateMutation.error) === 'DOB_REQUIRED';
-
-  // A training-received transcript (13 CCR §340.27) triggers a direct
-  // browser download - the endpoint is authenticated (unlike the public
-  // .ics feed), so a plain <a href> wouldn't carry the axios client's auth
-  // header; fetch the blob through apiClient, then hand the browser a
-  // client-side object URL to save.
-  const [generatingTranscriptEnrollmentId, setGeneratingTranscriptEnrollmentId] = useState<string | null>(null);
-
-  const generateTranscriptMutation = useMutation({
-    mutationFn: (enrollmentId: string) => enrollmentsApi.getWithdrawalTranscript(enrollmentId),
-    onMutate: (enrollmentId: string) => setGeneratingTranscriptEnrollmentId(enrollmentId),
-    onSuccess: ({ content, filename }) => {
-      const blob = new Blob([content], { type: 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    },
-    onSettled: () => setGeneratingTranscriptEnrollmentId(null),
-  });
-  const generateTranscriptIsDobRequired = apiErrorCode(generateTranscriptMutation.error) === 'DOB_REQUIRED';
-
 
   /** Gone here at once, and then everything else that shows it. */
   const feeCleared = (id: string) => {
@@ -1346,11 +1158,6 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   const tabTyped =
     (waivingFeeFlagId !== null && waiveReason.trim() !== '') ||
     (showArchiveHoldForm && archiveHoldReason.trim() !== '') ||
-    (reopeningEnrollmentId !== null && reopenReason.trim() !== '') ||
-    (withdrawingEnrollmentId !== null && withdrawReason.trim() !== '') ||
-    (recordingCertificateEnrollmentId !== null &&
-      (certificateSerialNumber.trim() !== '' ||
-        certificateIssueDate !== (enrollments.find((e) => e.id === recordingCertificateEnrollmentId)?.completionDate ?? ''))) ||
     (isEditingExternalDe && isChanged({ externalDeCompleted, externalDeCompletedDate, externalDeProvider }, externalDeOnFile));
 
   const { close, leaveFor, form } = useFormDialog({
@@ -1361,8 +1168,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       : !createdStudent && (newStudentChanged() || guardianTyped),
     saving: [
       createMutation, createWithGuardianMutation, joinCohortAfterCreateMutation, updateMutation, linkGuardianMutation, completeMutation,
-      archiveEarlyMutation, archiveHoldMutation, createEnrollmentMutation, enrollInBtwMutation, completeEnrollmentMutation,
-      reopenEnrollmentMutation, withdrawEnrollmentMutation, recordCertificateMutation, waiveFeeFlagMutation, requestWaiverMutation,
+      archiveEarlyMutation, archiveHoldMutation, waiveFeeFlagMutation, requestWaiverMutation,
       externalDeMutation,
     ].some((save) => save.isPending),
     onClose,
@@ -1745,9 +1551,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 type="button"
                 onClick={() => {
                   setActiveTab('enrollments');
-                  if (student.activeEnrollment) {
-                    setCompletingEnrollmentId(student.activeEnrollment.id);
-                  }
+                  if (student.activeEnrollment) setCompleting({ id: student.activeEnrollment.id });
                 }}
               >
                 <GraduationCap className="h-4 w-4" />
@@ -3291,7 +3095,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
               with its own progress/status, plus explicit add/complete/reopen
               actions on the shared sub-panel. */}
           {activeTab === 'enrollments' && isEditing && student && (
-            <WindowCard className="space-y-4">
+            <WindowCard className="space-y-4 empty:hidden">
               {/* The Balance box (§67) - first on this tab, above the
                   enrollment cards, for any student with money history. The
                   header's Balance chip scrolls to and focuses it. */}
@@ -3310,290 +3114,10 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                 archived={Boolean(studentDetailData?.data?.archivedAt)}
                 canManage={canCloseOut && !!studentDetailData?.data}
               />
-              {reopenedCertificateNotice && (
-                <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-3 flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 text-status-warning-text mt-0.5 flex-shrink-0" />
-                  <div className="flex-1 flex items-start justify-between gap-2">
-                    <p className="text-sm text-status-warning-text">{reopenedCertificateNotice}</p>
-                    <Button
-                      variant="ghost" className="!w-11 shrink-0 !px-0 -my-2.5 !text-status-warning-text"
-                      onClick={() => setReopenedCertificateNotice(null)}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              <EnrollmentSubPanel
-                enrollments={enrollments}
-                canAddDriverEducation={!enrollments.some(e => e.programType === 'driver_education')}
-                canAddDriverTraining={!enrollments.some(e => e.programType === 'driver_training' && e.status === 'active')}
-                isAddingProgramType={isAddingProgramType}
-                onStartAdd={(programType) => setIsAddingProgramType(programType)}
-                onCancelAdd={() => setIsAddingProgramType(null)}
-                onConfirmAdd={(data) =>
-                  createEnrollmentMutation.mutate({ programType: isAddingProgramType!, ...data })
-                }
-                isAddPending={createEnrollmentMutation.isPending}
-                joinableCohorts={joinableCohorts}
-                onStartComplete={(enrollmentId) => setCompletingEnrollmentId(enrollmentId)}
-                onStartReopen={canManageFees ? (enrollmentId) => {
-                  reopenEnrollmentMutation.reset();
-                  setReopenReason('');
-                  setReopeningWithdrawn(enrollments.find((e) => e.id === enrollmentId)?.status === 'withdrawn');
-                  setReopeningEnrollmentId(enrollmentId);
-                } : undefined}
-                completingEnrollmentId={completingEnrollmentId}
-                reopeningEnrollmentId={reopeningEnrollmentId}
-                onStartWithdraw={(enrollmentId) => {
-                  withdrawEnrollmentMutation.reset();
-                  setWithdrawingEnrollmentId(enrollmentId);
-                }}
-                withdrawingEnrollmentId={withdrawingEnrollmentId}
-                onStartRecordCertificate={canManageFees ? (enrollmentId) => {
-                  const enrollment = enrollments.find(e => e.id === enrollmentId);
-                  // The school's day, as the server sent it (ARCHITECTURE §97).
-                  setCertificateIssueDate(enrollment?.completionDate ?? '');
-                  setRecordingCertificateEnrollmentId(enrollmentId);
-                } : undefined}
-                recordingCertificateEnrollmentId={recordingCertificateEnrollmentId}
-                certificatesByEnrollmentId={certificatesByEnrollmentId}
-                onGenerateTranscript={(enrollmentId) => generateTranscriptMutation.mutate(enrollmentId)}
-                generatingTranscriptEnrollmentId={generatingTranscriptEnrollmentId}
-                hasCompletedInternalDe={hasCompletedInternalDe}
-                mostRecentExternalDeCompleted={
-                  enrollments
-                    .filter(e => e.programType === 'driver_training')
-                    .sort((a, b) => new Date(b.enrollmentDate).getTime() - new Date(a.enrollmentDate).getTime())[0]
-                    ?.externalDeCompleted
-                }
-                isEnrollingBtw={isEnrollingBtw}
-                onStartEnrollInBtw={() => setIsEnrollingBtw(true)}
-                onCancelEnrollInBtw={() => setIsEnrollingBtw(false)}
-                onConfirmEnrollInBtw={(data) => enrollInBtwMutation.mutate(data)}
-                isEnrollInBtwPending={enrollInBtwMutation.isPending}
-                currentPermit={{
-                  number: student?.learnerPermitNumber,
-                  issueDate: student?.learnerPermitIssueDate
-                    ? new Date(student.learnerPermitIssueDate).toISOString().slice(0, 10)
-                    : undefined,
-                  expiration: student?.learnerPermitExpiration
-                    ? new Date(student.learnerPermitExpiration).toISOString().slice(0, 10)
-                    : undefined,
-                }}
-              />
-
-              {/* Transcript generation has no confirm step of its own (a
-                  direct click-to-download action in EnrollmentSubPanel) -
-                  surfaced here instead, right below where that button
-                  lives. */}
-              {generateTranscriptIsDobRequired && renderDobRequiredNotice()}
-
-              {/* Complete confirm - mirrors the Progress tab's turning-18
-                  completion prompt. No reason field on this path (item 1) -
-                  just a confirm step, to guard against a misclick given
-                  completion triggers certificates and is itself
-                  audit-recorded. Reopen (below) is unchanged and still
-                  requires a reason. */}
-              {completingEnrollmentId && (
-                <div className="bg-status-success-bg border border-status-success-border rounded-lg p-4 space-y-2">
-                  {completingShort && <ShortHoursWarning short={completingShort} />}
-                  <p className="text-sm text-status-success-text">
-                    Mark {student.fullName} complete?
-                  </p>
-                  {completeEnrollmentIsDobRequired && renderDobRequiredNotice()}
-                  {completeEnrollmentMutation.isError &&
-                    !completeEnrollmentIsDobRequired &&
-                    completeEnrollmentMutation.variables.id === completingEnrollmentId && (
-                      <p role="alert" className="text-sm text-status-danger-text">
-                        {apiErrorMessage(completeEnrollmentMutation.error, "This didn't save. Try again.")}
-                      </p>
-                    )}
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => setCompletingEnrollmentId(null)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => sendCompleteOnce(() => completeEnrollmentMutation.mutateAsync({ id: completingEnrollmentId }))}
-                      disabled={completeEnrollmentMutation.isPending}
-                    >
-                      {completeEnrollmentMutation.isPending ? 'Saving...' : (completingShort?.button ?? 'Confirm complete')}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Reopen confirm - guarded: requires a reason, states the
-                  consequences up front, warns generically about certificates
-                  (concrete confirmation only known after the call succeeds -
-                  see reopenedCertificateNotice above). */}
-              {reopeningEnrollmentId && (
-                <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-2">
-                  <p className="text-sm font-medium text-status-warning-text">
-                    {reopeningWithdrawn
-                      ? 'This makes the program active again. Lessons that were cancelled stay cancelled, and a balance that was written off stays written off.'
-                      : "Reopening clears this enrollment's completion status and requires re-completing it later. If a certificate was already issued for this enrollment, reopening will NOT void or unlink it - that must be handled separately."}
-                  </p>
-                  {reopenEnrollmentMutation.isError && (
-                    <p className="text-sm text-status-danger-text">
-                      {(reopenEnrollmentMutation.error as Error & { response?: { data?: { error?: string } } })
-                        ?.response?.data?.error || 'Only an owner or admin can reopen an enrollment.'}
-                    </p>
-                  )}
-                  <label className={`${WINDOW_LABEL} !text-status-warning-text`}>
-                    Reason for reopening (required)
-                  </label>
-                  <input
-                    type="text"
-                    value={reopenReason}
-                    onChange={(e) => setReopenReason(e.target.value)}
-                    className={`${WINDOW_FIELD} !border-status-warning-border`}
-                    placeholder={reopeningWithdrawn ? 'e.g. The student came back' : 'e.g. Marked complete by mistake'}
-                  />
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setReopeningEnrollmentId(null);
-                        setReopenReason('');
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() => reopenEnrollmentMutation.mutate({ id: reopeningEnrollmentId, reason: reopenReason })}
-                      disabled={!reopenReason.trim() || reopenEnrollmentMutation.isPending}
-                    >
-                      {reopenEnrollmentMutation.isPending ? 'Reopening...' : 'Confirm reopen'}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Withdraw confirm - guarded: requires a reason, only shown
-                  for an active enrollment. A minor who withdraws before
-                  completing is entitled to a training-received transcript
-                  under 13 CCR §340.27 - generated separately from the
-                  student record, not part of this confirm step. */}
-              {withdrawingEnrollmentId && (
-                <div className="bg-status-danger-bg border border-status-danger-border rounded-lg p-4 space-y-2">
-                  <p className="text-sm font-medium text-status-danger-text">
-                    Withdrawing marks this program as left before completing. An owner or admin can reopen it later,
-                    but cancelled lessons don't come back by themselves.
-                  </p>
-                  {withdrawEnrollmentMutation.isError && (
-                    <p className="text-sm text-status-danger-text">
-                      {(withdrawEnrollmentMutation.error as Error & { response?: { data?: { error?: string } } })
-                        ?.response?.data?.error || 'Only an owner or admin can withdraw an enrollment.'}
-                    </p>
-                  )}
-                  <label className={`${WINDOW_LABEL} !text-status-danger-text`}>
-                    Reason for withdrawal (required)
-                  </label>
-                  <input
-                    type="text"
-                    value={withdrawReason}
-                    onChange={(e) => setWithdrawReason(e.target.value)}
-                    className={`${WINDOW_FIELD} !border-status-danger-border`}
-                    placeholder="e.g. Moved out of state"
-                  />
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setWithdrawingEnrollmentId(null);
-                        setWithdrawReason('');
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      onClick={() => withdrawEnrollmentMutation.mutate({ id: withdrawingEnrollmentId, reason: withdrawReason })}
-                      disabled={!withdrawReason.trim() || withdrawEnrollmentMutation.isPending}
-                    >
-                      {withdrawEnrollmentMutation.isPending ? 'Withdrawing...' : 'Confirm withdraw'}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Record certificate confirm - no age check, shown for any
-                  completed enrollment with no certificate yet. Issue date
-                  pre-fills to the enrollment's completion date, editable -
-                  same form shape as the certificates worklist row. */}
-              {recordingCertificateEnrollmentId && (
-                <div className="bg-status-warning-bg border border-status-warning-border rounded-lg p-4 space-y-2">
-                  <p className="text-sm font-medium text-status-warning-text">
-                    Record the serial number from the student's returned paper record sheet.
-                  </p>
-                  {recordCertificateIsDobRequired && renderDobRequiredNotice()}
-                  {recordCertificateMutation.isError &&
-                    !recordCertificateIsDobRequired &&
-                    recordCertificateMutation.variables.id === recordingCertificateEnrollmentId && (
-                      <p className="text-sm text-status-danger-text">
-                        {apiErrorMessage(recordCertificateMutation.error, 'Could not record certificate - check the serial number.')}
-                      </p>
-                    )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className={`${WINDOW_LABEL} !text-status-warning-text`}>
-                        Serial number
-                      </label>
-                      <input
-                        type="text"
-                        value={certificateSerialNumber}
-                        onChange={(e) => setCertificateSerialNumber(e.target.value)}
-                        className={`${WINDOW_FIELD} !border-status-warning-border`}
-                        placeholder="CS7218767"
-                      />
-                    </div>
-                    <div>
-                      <label className={`${WINDOW_LABEL} !text-status-warning-text`}>
-                        Issue date
-                      </label>
-                      <input
-                        type="date"
-                        value={certificateIssueDate}
-                        onChange={(e) => setCertificateIssueDate(e.target.value)}
-                        className={`${WINDOW_FIELD} !border-status-warning-border`}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        setRecordingCertificateEnrollmentId(null);
-                        setCertificateSerialNumber('');
-                        setCertificateIssueDate('');
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={() =>
-                        recordCertificateMutation.mutate({
-                          id: recordingCertificateEnrollmentId,
-                          serialNumber: certificateSerialNumber,
-                          issueDate: certificateIssueDate,
-                        })
-                      }
-                      disabled={!certificateSerialNumber.trim() || !certificateIssueDate || recordCertificateMutation.isPending}
-                    >
-                      {recordCertificateMutation.isPending ? 'Recording...' : 'Record certificate'}
-                    </Button>
-                  </div>
-                </div>
-              )}
             </WindowCard>
+          )}
+          {activeTab === 'enrollments' && isEditing && student && (
+            <StudentPrograms student={student} birthDate={{ label: 'Go to Details tab', go: goToDobField }} completing={completing} />
           )}
 
           {/* History Tab */}

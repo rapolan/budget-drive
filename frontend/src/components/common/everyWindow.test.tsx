@@ -33,6 +33,7 @@ import { VoidDialog } from '@/components/payments/VoidDialog';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
+import { ProgramsWindow } from '@/components/students/programs/ProgramsWindow';
 import { TRY_AGAIN } from '@/components/students/edit/useEditForm';
 import { CallPanel } from '@/components/students/overview/CallPanel';
 import { FilterPanel } from '@/components/students/overview/FilterPanel';
@@ -48,7 +49,7 @@ import { AddStudentPanel } from '@/components/classroom/AddStudentPanel';
 import { ChangeRoleModal, InviteModal, RemoveUserModal } from '@/pages/TeamSettings';
 import { CertificatesPage } from '@/pages/Certificates';
 import { VehiclesPage } from '@/pages/Vehicles';
-import { feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
+import { enrollment, feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
 import type { DeCohort } from '@/api/classroom';
 import type { Guardian, Instructor, Lesson, Payment, Student, Vehicle } from '@/types';
 import type { HomeLesson } from '@/utils/homeDay';
@@ -191,6 +192,14 @@ const certificates = (name: RegExp) => ({
 });
 
 const WINDOWS: Record<string, Case> = {
+  Programs: {
+    before: () => { school.answers['GET /students/s-sam/enrollments'] = [enrollment()]; },
+    drawn: (close) => <ProgramsWindow student={onRecord} viewer={{ canWrite: true, isManager: true, canSeeMoney: true }} onBirthDate={nothing} onClose={close} fallbackRef={nowhere} />,
+    name: 'Programs of Sam Student', cancel: 'Close', asks: true, ready: () => screen.findByRole('button', { name: 'Withdraw' }),
+    says: ['Programs', 'Sam Student', 'Behind the wheel', 'Mark completed', 'Transcript', 'Driver education', 'Not enrolled'],
+    edit: () => { fireEvent.click(button('Withdraw')); put(screen.getByLabelText('Reason for withdrawal (required)'), 'Moved'); },
+    kept: () => expect(screen.getByLabelText('Reason for withdrawal (required)')).toHaveValue('Moved'),
+  },
   'Contact and address': {
     before: () => { school.answers['PUT /students/s-sam'] = hers; },
     drawn: editing('contact'), name: 'Edit contact and address', cancel: 'Cancel', save: 'Save', asks: true, refused: TRY_AGAIN,

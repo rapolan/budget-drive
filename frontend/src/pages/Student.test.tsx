@@ -554,19 +554,7 @@ describe('the rest of it', () => {
   });
 
   // The other parts have a panel of their own: Student.edit.test.tsx.
-  it('Edit at Programs opens the form on enrollments, and closing it reads the page again', async () => {
-    const [name, tab] = ['Programs', 'enrollments'];
-    await open(mia());
-    await settled();
-    const before = sent('GET /students/s-mia-minor/overview').length;
-    const edit = within(part(name)).getByRole('button', { name: `Edit ${name.toLowerCase()}` });
-    await press(edit);
-    expect(screen.getByText('Record of Mia Minor')).toBeInTheDocument();
-    expect(screen.getByTestId('record')).toHaveAttribute('data-tab', tab);
-    await press(button('Close record'));
-    await waitFor(() => expect(sent('GET /students/s-mia-minor/overview').length).toBeGreaterThan(before));
-    expect(edit).toHaveFocus();
-  });
+  // Edit at Programs: Student.programs.test.tsx.
 });
 
 describe('who sees what', () => {
