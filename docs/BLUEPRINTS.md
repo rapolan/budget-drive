@@ -411,6 +411,8 @@ This app is always the source of truth. Any lesson change overwrites the matchin
 
 Each event (Google and ICS feed) shows the student's phone, the guardian's name and phone for a minor (or the emergency contact otherwise), real progress ("Lesson 3 · 4 of 6 hours done"), the office's "Note for the instructor", and the previous lesson's after-lesson note, whoever wrote it. When a note is saved or a lesson is completed, no-showed or cancelled, that student's upcoming events are refreshed on every instructor's calendar. When an instructor leaves (deactivated, or login suspended or removed), their Google calendar is deleted and their feed address turned off. The feed address is shown only to the office and to the instructor themself. See ARCHITECTURE §93.
 
+A calendar doesn't keep a student's details for ever. 90 days after the lesson the phone numbers, the guardian, the pickup address and the office's note go out of the event, and for a cancelled lesson or a no-show the next day at the latest. The event itself stays, with the student's name and the time. Booked again after a cancellation: the details are back.
+
 Connecting is something only the instructor themselves can do - not an admin on their behalf - since the Google sign-in screen binds whichever account is logged into the browser, and an admin connecting "for" an instructor would really tie the admin's own Google account to that instructor's record.
 
 See `docs/ARCHITECTURE.md` §29 for the full technical design (OAuth flow, token encryption, deterministic event ids, the fire-and-forget write path, and the one-time Google Cloud setup an operator needs to complete before any instructor can connect).

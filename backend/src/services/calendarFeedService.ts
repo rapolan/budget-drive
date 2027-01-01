@@ -12,7 +12,8 @@
 import { query } from '../config/database';
 import crypto from 'crypto';
 import { getTenantSettings } from './tenantService';
-import { resolveTenantTimezone, zonedWallClockToUtc } from '../utils/tenantTime';
+import { eventHasDetails } from '../utils/contactDays';
+import { resolveTenantTimezone, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
 import { computeStudentProgress, calculateAge } from './studentProgressService';
 import { loadMinutesElsewhere } from './otherSchoolHoursReads';
 import { Lesson, StudentProgress } from '../types';
@@ -219,6 +220,8 @@ export interface LessonEventContent {
   startInstant: Date;
   endInstant: Date;
   isCancelled: boolean;
+  /** Whether the lesson may still come with the student's contact, the pickup address and the office's note. */
+  withDetails: boolean;
 }
 
 /** At most this many guardians on an event. */
@@ -302,9 +305,15 @@ function progressLine(lesson: CalendarLessonEvent): string | null {
  *
  * Pure: everything it prints comes from the row and its extras. It prints
  * only the fields named below - never the date of birth it reads, and never
- * any other column a query might add (docs/ARCHITECTURE.md §93).
+ * any other column a query might add (docs/ARCHITECTURE.md §93). The
+ * student's contact, the pickup address and the office's note are left out of
+ * a cancelled lesson, a no-show and a lesson of more than CONTACT_DAYS ago.
  */
-export const buildLessonEventContent = (lesson: CalendarLessonEvent, timezone: string): LessonEventContent => {
+export const buildLessonEventContent = (row: CalendarLessonEvent, timezone: string): LessonEventContent => {
+  const withDetails = eventHasDetails(row, tenantToday(timezone), timezone);
+  const lesson = withDetails
+    ? row
+    : { ...row, student_phone: null, guardians: [], emergency_contact_phone: null, pickup_address: null, notes: null };
   // lesson.date arrives as a plain YYYY-MM-DD string (timezone-audit) -
   // both source queries cast date::text explicitly. start_time/end_time are
   // tenant wall-clock strings; zonedWallClockToUtc gives the UTC instants.
@@ -349,6 +358,7 @@ export const buildLessonEventContent = (lesson: CalendarLessonEvent, timezone: s
     startInstant,
     endInstant,
     isCancelled: lesson.status === 'cancelled',
+    withDetails,
   };
 };
 
@@ -597,7 +607,7 @@ export const generateICSFeed = async (
   // Add each lesson as an event - content (title/description/location/
   // instants) comes from the shared buildLessonEventContent builder above,
   // so this stays what the Google Calendar sync write path pushes for the
-  // same lesson (but for the contact below); only ICS-specific escaping/UID/
+  // same lesson; only ICS-specific escaping/UID/
   // STATUS formatting happens here.
   // Guardians, progress and the previous note for every lesson at once
   // (three queries for the whole feed, never one per lesson).
@@ -608,14 +618,7 @@ export const generateICSFeed = async (
     timezone
   );
   for (const lesson of events) {
-    // A cancelled lesson and a no-show come without the student's contact, as
-    // everywhere an instructor reads them (docs/ARCHITECTURE.md §28).
-    const content = buildLessonEventContent(
-      lesson.status === 'scheduled' || lesson.status === 'completed'
-        ? lesson
-        : { ...lesson, student_phone: null, guardians: [], emergency_contact_phone: null, pickup_address: null, notes: null },
-      timezone
-    );
+    const content = buildLessonEventContent(lesson, timezone);
 
     // The SAME uid is kept for a cancelled lesson (not omitted, not a new
     // id) - this is what lets a subscribed client match the existing event

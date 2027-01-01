@@ -18,13 +18,13 @@
 
 import { query } from '../config/database';
 import type { Student } from '../types';
+import { CONTACT_DAYS, contactSince } from '../utils/contactDays';
 import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { addTenantDays, resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
 import { getStudentsForOverview } from './studentService';
 import { getTenantSettings } from './tenantService';
 
-/** Counted in whole days, both ends in: 90 days ago still has contact, 91 hasn't. */
-export const CONTACT_DAYS = 90;
+export { CONTACT_DAYS };
 export const PAST_DAYS = 365;
 
 export interface InstructorStanding {
@@ -44,9 +44,9 @@ export function standingFor(
   timezone: string
 ): InstructorStanding {
   const { lastLesson } = facts;
-  const within = (days: number) => lastLesson !== null && lastLesson >= addTenantDays(today, -days, timezone);
-  const recent = within(CONTACT_DAYS);
-  const list = facts.active && (facts.booked || recent) ? 'now' : within(PAST_DAYS) ? 'past' : null;
+  const since = (day: string) => lastLesson !== null && lastLesson >= day;
+  const recent = since(contactSince(today, timezone));
+  const list = facts.active && (facts.booked || recent) ? 'now' : since(addTenantDays(today, -PAST_DAYS, timezone)) ? 'past' : null;
   return { list, lastLesson, recent, contact: list === 'now' || (list === 'past' && recent) };
 }
 

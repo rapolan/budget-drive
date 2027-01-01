@@ -9,6 +9,7 @@ import { getAppEnv, isStaging, resolveAppEnv } from './config/appEnv';
 import pool from './config/database';
 import { isEmailConfigured, getEmailEnvWarnings } from './config/email';
 import { startInstructorLicenseCron, stopInstructorLicenseCron } from './jobs/instructorLicenseCron';
+import { startCalendarDetailsCron, stopCalendarDetailsCron } from './jobs/calendarDetailsCron';
 import { portInUseMessage } from './utils/portInUseMessage';
 
 const PORT = config.PORT;
@@ -38,6 +39,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('==============================================');
 
   startInstructorLicenseCron();
+  startCalendarDetailsCron();
 });
 
 // Graceful shutdown
@@ -45,6 +47,7 @@ const gracefulShutdown = async () => {
   console.log('\n🛑 Shutting down gracefully...');
 
   stopInstructorLicenseCron();
+  stopCalendarDetailsCron();
 
   server.close(async () => {
     console.log('✅ HTTP server closed');

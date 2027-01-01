@@ -100,7 +100,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Earnings | §28, §87 | 2.96 | `services/instructorService.ts` |
 | License and its warnings | **§10** | 2.34, 2.39 to 2.42 | `services/instructorLicenseNotificationService.ts` |
 | Leaving the school | **§93** | 2.127 | `services/instructorDepartureService.ts` |
-| Google Calendar and the calendar link | §29, §90, **§93**, §95 | 2.53, 2.124, 2.127, 2.132 | `services/googleCalendarSyncService.ts`, `services/calendarFeedService.ts` |
+| Google Calendar and the calendar link, and how long an event keeps a student's details | §29, §90, **§93**, §95 | 2.53, 2.124, 2.127, 2.132 | `services/googleCalendarSyncService.ts`, `services/calendarFeedService.ts`, `services/calendarDetailsService.ts`, `utils/contactDays.ts` |
 
 ## School, people and signing in
 
