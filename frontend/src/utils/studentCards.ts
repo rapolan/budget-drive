@@ -209,7 +209,7 @@ export interface CardView {
 
 export interface Viewer {
   canWrite: boolean;
-  /** Completing a program is the owner's and the admins'. */
+  /** Owner or admin: waiving, dropping, deleting, reopening and certificates. */
   isManager: boolean;
   canSeeMoney: boolean;
 }
@@ -233,9 +233,9 @@ export function cardView(student: OverviewStudent, today: string, viewer: Viewer
   else line = next ?? programLine(student);
 
   const tone: Tone = !said ? 'plain' : attention ? 'attention' : said === 'finish' ? 'done' : 'accent';
-  const may = said === 'call' || (viewer.canWrite && (said !== 'finish' || viewer.isManager));
+  const may = said === 'call' || viewer.canWrite;
   const steps: CardView['steps'] = said && may ? [{ step: said, tone }] : [];
-  if (maybeDone && may && viewer.isManager && isAdult(student, today)) steps.unshift({ step: 'finish', tone: 'done' });
+  if (maybeDone && may && isAdult(student, today)) steps.unshift({ step: 'finish', tone: 'done' });
   const shown = ring(student, program);
   // Nothing is "to go" for somebody who left.
   const lessons =

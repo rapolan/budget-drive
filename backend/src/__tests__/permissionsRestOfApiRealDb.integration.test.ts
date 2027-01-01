@@ -486,7 +486,7 @@ describe('real-Postgres: permissions for the rest of the API (fix/permissions-re
       }
       const lesson = await call('get', `/lessons/${s.assigned.lessonId}`, userId, role);
       expect(Number(lesson.body.data.cost)).toBe(100);
-      // Instructor earnings: owner/admin (and viewer) only since §72.
+      // Instructor earnings: owner and admin (and the instructor's own), §72.
       const earnings = await call('get', `/instructors/${s.mine}/earnings`, userId, role);
       expect(earnings.status, `${role} earnings`).toBe(role === 'owner' ? 200 : 403);
     }

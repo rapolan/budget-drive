@@ -773,7 +773,7 @@ describe('Finish next to Book, for an adult (feat/students-adult-finish)', () =>
     it.each([
       ['owner', ['Finish', 'Book']],
       ['admin', ['Finish', 'Book']],
-      ['staff', ['Book']],
+      ['staff', ['Finish', 'Book']],
       ['viewer', []],
     ] as const)('%s: %j', async (role, words) => {
       school.role = role;
@@ -919,10 +919,9 @@ describe('every action the two old views had is still there', () => {
     localStorage.setItem('students_view', view.toLowerCase());
     school.rows = [everything(), row('Owen Diaz', finish(minor))];
     open();
-    expect(await menu('Ada Adult')).toEqual(['Mark paid', 'Call', 'Text', 'Email', 'Book a lesson', 'Edit contact info', 'Full record']);
-    // Completing is the owner's and the admins': said, but no button.
+    expect(await menu('Ada Adult')).toEqual(['Mark complete', 'Mark paid', 'Call', 'Text', 'Email', 'Book a lesson', 'Edit contact info', 'Full record']);
     expect(card('Owen Diaz')).toHaveTextContent('All hours done');
-    expect(within(card('Owen Diaz')).queryByRole('button', { name: /finish/i })).toBeNull();
+    expect(within(card('Owen Diaz')).getByRole('button', { name: /finish/i })).toBeInTheDocument();
   });
 
   it.each([

@@ -68,7 +68,7 @@ export const updateEnrollment = asyncHandler(async (req: Request, res: Response)
  * @route   POST /api/v1/enrollments/:id/complete
  * @desc    Mark an enrollment's program complete. Already complete: changes
  *          nothing and returns the record as stored.
- * @access  Private
+ * @access  Private (owner/admin/staff)
  */
 export const completeEnrollment = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);
@@ -110,10 +110,8 @@ export const reopenEnrollment = asyncHandler(async (req: Request, res: Response)
 /**
  * @route   POST /api/v1/enrollments/:id/withdraw
  * @desc    Withdraw an active enrollment before completion (13 CCR §340.27).
- *          Requires a reason (validated at the route layer) and owner/admin
- *          role (requireRole at the route layer) - same guarded-write shape
- *          as reopen.
- * @access  Private (owner/admin only)
+ *          Requires a reason (validated at the route layer).
+ * @access  Private (owner/admin/staff)
  */
 export const withdrawEnrollment = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantId(req);

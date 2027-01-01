@@ -66,6 +66,9 @@ export type AuditAction =
   | 'student.archived'
   // A completed program (§125): its hash, the version and the facts.
   | 'enrollment.completed'
+  // An active program withdrawn, by itself or by dropping the student (then with
+  // the drop's id). Never the reason (§135).
+  | 'enrollment.withdrawn'
   // A completed or withdrawn program made active again (§11): the status before
   // and after, and the completion date that was cleared. Never the reason.
   | 'enrollment.reopened'

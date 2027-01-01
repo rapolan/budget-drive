@@ -1001,9 +1001,9 @@ export const reopenEnrollment = async (
  * A minor who leaves before completing their program is entitled under
  * 13 CCR §340.27 to a transcript of training received - see
  * transcriptService.generateWithdrawalTranscript. Withdrawal is a guarded
- * write, same shape as reopen: requires a reason (enforced at the route
- * layer via validateRequired), restricted to owner/admin, records who/
- * when/why via withdrawn_at/withdrawn_by/withdrawn_reason. Only callable
+ * write: requires a reason (enforced at the route layer via
+ * validateRequired), for the office (§135), records who/when/why via
+ * withdrawn_at/withdrawn_by/withdrawn_reason. Only callable
  * on an active enrollment - completed and withdrawn are mutually
  * exclusive outcomes for a program, matching the existing terminal-
  * status-transition-guard pattern lessons use for their own status
@@ -1025,11 +1025,9 @@ export const withdrawEnrollment = async (
     throw new AppError(`Cannot withdraw an enrollment with status '${enrollment.status}' - only an active enrollment can be withdrawn`, 409);
   }
 
-  const [withdrawn] = await markEnrollmentsWithdrawn(poolQueryable, tenantId, [id], {
-    userId: userId || null,
-    reason: data.reason,
-    closeOutId: null,
-  });
+  const [withdrawn] = await withTransaction((db) =>
+    markEnrollmentsWithdrawn(db, tenantId, [id], { userId: userId || null, reason: data.reason, closeOutId: null })
+  );
   // Completed, dropped or withdrawn since the look above: nothing was written.
   if (!withdrawn) {
     throw new AppError('This program changed in the meantime. Look at it again.', 409);
@@ -1045,7 +1043,8 @@ export const withdrawEnrollment = async (
  * and why (withdrawn_by/withdrawn_at/withdrawn_reason); a close-out also
  * links each enrollment to its close-out record. Only 'active' rows change
  * - the status guard is in the WHERE clause, so an enrollment completed or
- * withdrawn meanwhile is never overwritten.
+ * withdrawn meanwhile is never overwritten. Each one that changed writes its
+ * line in audit_log, so the caller must be in a transaction.
  */
 export async function markEnrollmentsWithdrawn(
   db: Queryable,
@@ -1065,6 +1064,20 @@ export async function markEnrollmentsWithdrawn(
      RETURNING *`,
     [audit.userId, audit.reason, audit.closeOutId, enrollmentIds, tenantId]
   );
+  for (const row of result.rows) {
+    await recordAudit(
+      {
+        tenantId,
+        actorUserId: audit.userId,
+        action: 'enrollment.withdrawn',
+        subjectType: 'enrollment',
+        subjectId: row.id,
+        oldValue: { status: 'active' },
+        newValue: { status: 'withdrawn', closeOutId: audit.closeOutId },
+      },
+      db
+    );
+  }
   return result.rows.map(keysToCamel) as Enrollment[];
 }
 

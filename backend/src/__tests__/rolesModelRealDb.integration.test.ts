@@ -796,11 +796,14 @@ describe('real-Postgres: roles model (feat/roles-model, §72)', () => {
       await pool.query(`DELETE FROM lessons WHERE id = $1`, [done]);
     });
 
-    it("another instructor's earnings -> 403; staff -> 403; owner, admin and viewer get the office copy", async () => {
+    it("earnings are for the owner, admins and the instructor: another instructor, staff and viewer -> 403", async () => {
       if (!TEST_DATABASE_URL) return;
       expect((await call('get', `/instructors/${s.theirs}/earnings`, s.instructorUser, 'instructor')).status).toBe(403);
       expect((await call('get', `/instructors/${s.mine}/earnings`, s.staff, 'staff')).status).toBe(403);
-      for (const [userId, role] of [[s.owner, 'owner'], [s.admin, 'admin'], [s.viewer, 'viewer']]) {
+      const viewer = await call('get', `/instructors/${s.mine}/earnings`, s.viewer, 'viewer');
+      expect(viewer.status).toBe(403);
+      expect(viewer.body.data).toBeUndefined();
+      for (const [userId, role] of [[s.owner, 'owner'], [s.admin, 'admin']]) {
         const res = await call('get', `/instructors/${s.mine}/earnings`, userId, role);
         expect(res.status, role).toBe(200);
         expect(res.body.data, role).toHaveProperty('grossEarnings');

@@ -695,7 +695,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: certificates and completions w
 
     it('the roles, and another school finds nothing', async () => {
       const s = await seed([{ minutes: 60 }]);
-      for (const role of ['staff', 'viewer', 'instructor'] as Role[]) expectStatus(await complete(s, role), 403);
+      for (const role of ['viewer', 'instructor'] as Role[]) expectStatus(await complete(s, role), 403);
       expectStatus(await send(`/enrollments/${s.enrollmentId}/complete`, {}, 'owner', other), 404);
       expect((await program(s)).completed).toBe(false);
       expectStatus(await complete(s), 200);

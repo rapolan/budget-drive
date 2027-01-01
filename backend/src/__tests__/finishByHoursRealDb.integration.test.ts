@@ -229,7 +229,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: finish goes by hours', () => {
   });
 
   describe('completing with too few hours: refused for nobody who could, allowed for nobody who could not', () => {
-    it.each([['owner', 200], ['admin', 200], ['staff', 403], ['viewer', 403]] as [Role, number][])('%s: %i', async (role, status) => {
+    it.each([['owner', 200], ['admin', 200], ['staff', 200], ['viewer', 403]] as [Role, number][])('%s: %i', async (role, status) => {
       const s = await seed(drives(60, 60, 60));
       const user = await insert('users', { email: `${role}-${crypto.randomUUID()}@example.com`, password_hash: `$2b$10$${'x'.repeat(53)}`, full_name: 'Fake Person' });
       users.push(user);

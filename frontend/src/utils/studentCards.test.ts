@@ -22,7 +22,7 @@ const EMPTY_RING = { filled: 0, done: false };
 describe('an adult with lessons done and none booked', () => {
   it.each([
     ['owner or admin', ['finish', 'book']],
-    ['staff', ['book']],
+    ['staff', ['finish', 'book']],
     ['viewer', []],
   ])('%s: %j, and everyone reads the same words', (who, steps) => {
     const view = see(adult(2), VIEWERS[who]);
