@@ -104,6 +104,46 @@ export const getCurrentRole = async (userId: string, tenantId: string): Promise<
   return result.rows.length > 0 ? result.rows[0].role : null;
 };
 
+/** The change began before the role it ends: role_history refused ended_at < started_at. */
+const endedBeforeItStarted = (error: unknown): boolean => {
+  const { code, constraint } = (error ?? {}) as { code?: string; constraint?: string };
+  return code === '23514' && constraint === 'role_history_ends_after_it_starts';
+};
+
+/**
+ * Makes a change to a membership, and makes it once more when it met another
+ * change of the same membership (docs/ARCHITECTURE.md §72).
+ *
+ * The trigger that keeps role_history writes now(), the moment the statement
+ * began, also when it then waited for somebody who was just accepting. The
+ * role then started after the change that ends it, and the database refuses
+ * the whole statement. Nothing was saved, and a second try has a later now().
+ * Only for that one constraint, and only once.
+ *
+ * `change` is the checks AND the statement, so the second try looks at the
+ * member again. Who is asking is read again too: their role may have changed
+ * while the first try waited.
+ */
+const onceMoreIfItMetAnother = async <T>(
+  change: (callerRole?: UserRole) => Promise<T>,
+  tenantId: string,
+  callerId?: string,
+  callerRole?: UserRole
+): Promise<T> => {
+  try {
+    return await change(callerRole);
+  } catch (error) {
+    if (!endedBeforeItStarted(error)) throw error;
+  }
+  logger.info('A membership changed at the same moment, trying once more', { tenantId });
+  if (!callerId) return change(callerRole);
+  const roleNow = await getCurrentRole(callerId, tenantId);
+  if (!roleNow || !OWNER_MANAGED_ROLES.includes(roleNow)) {
+    throw new AppError('You do not have permission to perform this action', 403);
+  }
+  return change(roleNow);
+};
+
 /**
  * Get all users in a tenant (active + invited)
  */
@@ -246,7 +286,19 @@ export const createUserAndAddToTenant = async (
  *   owner can grant or revoke the 'owner' role, and to protect the last
  *   owner from being demoted
  */
-export const updateUserMembership = async (
+export const updateUserMembership = (
+  userId: string,
+  tenantId: string,
+  updates: UpdateMembershipInput,
+  callerId?: string,
+  callerRole?: UserRole
+): Promise<UserTenantMembership | InvitedMember> =>
+  onceMoreIfItMetAnother(
+    (role) => checkAndUpdateMembership(userId, tenantId, updates, callerId, role),
+    tenantId, callerId, callerRole
+  );
+
+const checkAndUpdateMembership = async (
   userId: string,
   tenantId: string,
   updates: UpdateMembershipInput,
@@ -484,7 +536,18 @@ export const resetUserPassword = async (
  * @param callerRole - role of the user making this request, required to
  *   enforce that only an owner can remove another owner
  */
-export const removeUserFromTenant = async (
+export const removeUserFromTenant = (
+  userId: string,
+  tenantId: string,
+  callerRole?: UserRole,
+  callerId?: string
+): Promise<void> =>
+  onceMoreIfItMetAnother(
+    (role) => checkAndRemoveMembership(userId, tenantId, role, callerId),
+    tenantId, callerId, callerRole
+  );
+
+const checkAndRemoveMembership = async (
   userId: string,
   tenantId: string,
   callerRole?: UserRole,
