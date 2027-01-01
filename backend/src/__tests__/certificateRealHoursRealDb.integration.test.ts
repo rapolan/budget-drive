@@ -615,11 +615,16 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: certificates and completions w
       for (const { text } of answers) expect(text).not.toMatch(/bdp\.(certificate|completion)|enrollment\.completed|"facts"|hoursTaught|"salt"/);
     });
 
-    it('nothing in the app reads the audit log', () => {
+    it('nothing in the app shows the audit log; one rule reads one id from it', () => {
       const root = path.resolve(__dirname, '..');
       const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.startsWith('__tests__'));
       const having = (what: RegExp) => files.filter((f) => what.test(readFileSync(path.join(root, f), 'utf8')));
-      expect(having(/(FROM|JOIN)\s+audit_log/i)).toEqual([path.join('services', 'auditService.ts')]);
+      expect(having(/(FROM|JOIN)\s+audit_log/i).sort()).toEqual([path.join('services', 'auditService.ts'), path.join('services', 'balanceService.ts')]);
+      // Which payment was a fee's before it was voided (§67): only that id, and only from that action.
+      const balance = readFileSync(path.join(root, 'services', 'balanceService.ts'), 'utf8');
+      expect(balance.match(/FROM\s+audit_log/gi)).toHaveLength(1);
+      expect(balance.replace(/\s+/g, ' ')).toContain("SELECT (line.old_value->>'paidPaymentId')::uuid, ${feeKindSql('ff.reason')} FROM audit_log line");
+      expect(balance).toContain("line.action = '${UNPAID_AFTER_VOID}'");
       expect(having(/getAuditForSubject/)).toEqual([path.join('services', 'auditService.ts')]);
     });
   });

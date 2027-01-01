@@ -370,15 +370,14 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: which fee was paid, and a fee 
       return { ...t, t, lesson, feeId, before, paymentId: (await feeRow(feeId)).paid_payment_id! };
     };
 
-    it('refunded in part, then voided: the lesson money never moves, and the fee stays paid, as today', async () => {
-      const { t, s, student, before, paymentId, feeId } = await withFee();
+    it('refunded in part, then voided: the lesson money never moves', async () => {
+      const { t, s, student, before, paymentId } = await withFee();
       expect((await s.send('post', `/payments/${paymentId}/adjustments`, 'owner', { adjustmentType: 'refund', amount: 20, reasonCode: 'overpaid', note: null, refundMethod: 'cash' })).status).toBe(201);
       expect(await lessonMoney(t, student)).toEqual(before);
       expect((await received(t)).refunded.amount).toBe(20);
       expect((await s.send('post', `/payments/${paymentId}/adjustments`, 'owner', { adjustmentType: 'void', reasonCode: 'entered_in_error', note: null })).status).toBe(201);
       expect(await lessonMoney(t, student)).toEqual(before);
       expect((await received(t)).refunded.amount).toBe(50);
-      expect(await statuses(feeId)).toEqual(['paid']);
     });
 
     it('corrected, and corrected again: the new payment is the fee too', async () => {
@@ -484,5 +483,322 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: which fee was paid, and a fee 
     expect(own.text + earnings.text).not.toMatch(/dropped|Moved away/i);
     // The office still reads the whole text.
     expect((await t.s.send('get', `/instructors/${t.s.mine}/fee-flags`, 'owner')).body.data[0].reason).toBe('Late cancellation (dropped: Moved away)');
+  });
+
+  describe('E: a fee whose payment is voided is unpaid again', () => {
+    const LINE = 'fee_flag.unpaid_after_void';
+    /** A student with $270 credit who paid a $50 fee, and what everything was before that. */
+    const paidFee = async (reason = 'No-show') => {
+      const t = await story();
+      await pool.query('UPDATE enrollments SET total_cost = 200 WHERE student_id = $1', [t.student]);
+      const lesson = await pay(t, t.student, 470);
+      const feeId = await t.fee(t.student, 'school', { reason });
+      const before = await lessonMoney(t, t.student);
+      const was = await wholeFee(feeId);
+      expect((await t.mark(t.student, [cash(feeId)])).status).toBe(200);
+      return { t, s: t.s, student: t.student, lesson, feeId, before, was, paymentId: (await feeRow(feeId)).paid_payment_id! };
+    };
+    /** All of the fee, apart from the time of its last change. */
+    const wholeFee = async (id: string) => (await one<{ f: object }>(`SELECT to_jsonb(ff) - 'updated_at' AS f FROM fee_flags ff WHERE id = $1`, [id])).f;
+    const adjust = (s: CorrectionSchool, id: string, body: object, role: Role = 'owner') => s.send('post', `/payments/${id}/adjustments`, role, { reasonCode: 'entered_in_error', note: null, ...body });
+    const voidIt = (s: CorrectionSchool, id: string, role: Role = 'owner') => adjust(s, id, { adjustmentType: 'void' }, role);
+    const correct = async (s: CorrectionSchool, id: string, amount: number) => {
+      const res = await s.send('post', `/payments/${id}/correct`, 'owner', { amount, date: TODAY, paymentMethod: 'check', referenceNumber: null, note: 'typo' });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      return res.body.data.correctedPayment.id as string;
+    };
+    const lines = async (feeId: string) => (await pool.query(
+      `SELECT actor_user_id, old_value, new_value FROM audit_log WHERE subject_type = 'fee_flag' AND subject_id = $1 AND action = $2 ORDER BY created_at`, [feeId, LINE])).rows;
+    const owedFees = async (s: CorrectionSchool) => (await s.send('get', '/payments/unpaid-fees', 'staff')).body.data as { id: string; amount: number; payee: string }[];
+    /** Payments and adjustments, whole: what existed may never change. */
+    const records = async (s: CorrectionSchool) => (await pool.query(
+      `SELECT to_jsonb(p)::text AS r FROM payments p WHERE tenant_id = $1 UNION ALL SELECT to_jsonb(a)::text FROM payment_adjustments a WHERE tenant_id = $1`, [s.tenantId])).rows.map((x) => x.r as string);
+    const kinds = async (s: CorrectionSchool, student: string) => Object.fromEntries(
+      (await s.send('get', `/payments/student/${student}`, 'staff')).body.data.map((p: { id: string; feeKind: string | null }) => [p.id, p.feeKind]));
+
+    it('1: unpaid again, the same fee as before it was paid, wherever unpaid fees show; with one line of who, what and why', async () => {
+      const { t, s, student, feeId, before, was, paymentId } = await paidFee('Late cancellation (dropped: Moved away)');
+      const had = await records(s);
+      const res = await voidIt(s, paymentId, 'admin');
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+
+      expect(await wholeFee(feeId)).toEqual(was);
+      expect(await owedFees(s)).toMatchObject([{ id: feeId, amount: 50, payee: 'school' }]);
+      const open = (await s.send('get', `/students/${student}/fee-flags`, 'staff')).body.data;
+      expect(open.map((f: { id: string; status: string }) => [f.id, f.status])).toEqual([[feeId, 'outstanding']]);
+      const history = (await s.send('get', `/students/${student}/fee-flags/history`, 'owner')).body.data;
+      expect(history).toMatchObject([{ id: feeId, status: 'outstanding', paidOn: null, markedByName: null }]);
+      expect((await s.send('get', `/students/${student}`, 'staff')).body.data.hasOutstandingFee).toBe(true);
+
+      expect(await lines(feeId)).toEqual([{
+        actor_user_id: s.users.admin,
+        old_value: { status: 'paid', paidPaymentId: paymentId },
+        new_value: { status: 'outstanding', amount: '50.00', reasonCode: 'entered_in_error', voidedPaymentId: paymentId, voidAdjustmentId: res.body.data.id },
+      }]);
+      expect(await lessonMoney(t, student)).toEqual(before);
+      const now = await records(s);
+      expect(now).toEqual(expect.arrayContaining(had));
+      expect(now).toHaveLength(had.length + 1);
+    });
+
+    it('2: a refund, of a part or of everything, leaves it paid', async () => {
+      const { t, s, student, feeId, before, paymentId } = await paidFee();
+      for (const amount of [20, 30]) {
+        expect((await adjust(s, paymentId, { adjustmentType: 'refund', amount, refundMethod: 'cash' })).status).toBe(201);
+        expect(await statuses(feeId)).toEqual(['paid']);
+      }
+      expect((await voidIt(s, paymentId)).status).toBe(400);
+      expect([await statuses(feeId), await lines(feeId), await owedFees(s)]).toEqual([['paid'], [], []]);
+      expect(await lessonMoney(t, student)).toEqual(before);
+    });
+
+    it('3: a refund of a part and then a void: unpaid for the full amount', async () => {
+      const { t, s, student, feeId, before, was, paymentId } = await paidFee();
+      expect((await adjust(s, paymentId, { adjustmentType: 'refund', amount: 20, refundMethod: 'cash' })).status).toBe(201);
+      const res = await voidIt(s, paymentId);
+      expect([res.status, Number(res.body.data.amount)]).toEqual([201, 30]);
+      expect(await wholeFee(feeId)).toEqual(was);
+      expect((await owedFees(s))[0].amount).toBe(50);
+      expect(await lessonMoney(t, student)).toEqual(before);
+    });
+
+    it.each([1, 3])('4: corrected %i time(s): paid by the new payment; a void of that one makes it unpaid, and every payment stays a fee\'s', async (times) => {
+      const { t, s, student, lesson, feeId, before, was, paymentId } = await paidFee();
+      const chain = [paymentId];
+      for (let n = 0; n < times; n++) {
+        chain.push(await correct(s, chain.at(-1)!, 60 + n));
+        expect([await statuses(feeId), await owedFees(s), await lines(feeId)]).toEqual([['paid'], [], []]);
+      }
+      // The voided ones can't be voided again, and that changes nothing.
+      expect((await voidIt(s, chain[0])).status).toBe(400);
+      expect(await statuses(feeId)).toEqual(['paid']);
+
+      expect((await voidIt(s, chain.at(-1)!)).status).toBe(201);
+      expect(await wholeFee(feeId)).toEqual(was);
+      expect((await lines(feeId)).map((l) => [l.old_value.paidPaymentId, l.new_value.voidedPaymentId])).toEqual([[paymentId, chain.at(-1)]]);
+      const all = { [lesson]: null, ...Object.fromEntries(chain.map((id) => [id, 'no_show'])) };
+      expect(await kinds(s, student)).toEqual(all);
+      // Paid again with a new payment: the old ones still say what they were for.
+      expect((await t.mark(student, [cash(feeId)])).status).toBe(200);
+      expect(await kinds(s, student)).toEqual({ ...all, [(await feeRow(feeId)).paid_payment_id!]: 'no_show' });
+      expect(await lessonMoney(t, student)).toEqual(before);
+    });
+
+    it("5: an instructor's fee: no payment, and the void of a lesson payment doesn't touch it", async () => {
+      const { t, s, student, lesson } = await paidFee();
+      const id = await t.fee(student, 'instructor');
+      expect((await t.mark(student, [cash(id)])).status).toBe(200);
+      const was = await wholeFee(id);
+      expect((await voidIt(s, lesson)).status).toBe(201);
+      expect([await wholeFee(id), await lines(id)]).toEqual([was, []]);
+    });
+
+    it.each(['waived', 'cleared', 'outstanding'])('6: a fee that is %s is never touched, also when it still points at the payment', async (status) => {
+      const { s, feeId, paymentId } = await paidFee();
+      await pool.query('UPDATE fee_flags SET status = $2 WHERE id = $1', [feeId, status]);
+      const was = await wholeFee(feeId);
+      expect((await voidIt(s, paymentId)).status).toBe(201);
+      expect([await wholeFee(feeId), await lines(feeId)]).toEqual([was, []]);
+    });
+
+    it('7: a payment voided before this change: its fee stays paid, and nothing changes it', async () => {
+      const { t, s, student, lesson, feeId, before, paymentId } = await paidFee();
+      await pool.query(
+        `INSERT INTO payment_adjustments (tenant_id, payment_id, adjustment_type, amount, reason_code, created_by) VALUES ($1, $2, 'void', 50, 'entered_in_error', $3)`,
+        [s.tenantId, paymentId, s.users.owner]);
+      expect(await lessonMoney(t, student)).toEqual(before);
+      expect((await voidIt(s, paymentId)).status).toBe(400);
+      expect((await voidIt(s, lesson)).status).toBe(201);
+      expect([await statuses(feeId), await lines(feeId), await owedFees(s)]).toEqual([['paid'], [], []]);
+    });
+
+    it('pay, void, pay, void: each time unpaid again; no balance moves; collected, voided and net move as with any void', async () => {
+      const { t, s, student, lesson, feeId, before, was, paymentId } = await paidFee();
+      const paid = [paymentId];
+      const start = await received(t);
+      const lessonsOnly = { collected: start.collected.amount - 50, net: start.net - 50 };
+      for (const round of [1, 2]) {
+        expect((await voidIt(s, paid.at(-1)!)).status).toBe(201);
+        expect(await wholeFee(feeId)).toEqual(was);
+        expect(await lessonMoney(t, student)).toEqual(before);
+        const now = await received(t);
+        expect([now.collected.amount, now.refunded.amount, now.net]).toEqual([lessonsOnly.collected + 50 * round, 50 * round, lessonsOnly.net]);
+        if (round === 1) {
+          const res = await t.mark(student, [{ id: feeId, method: 'zelle', paidOn: TODAY }]);
+          expect(res.status, JSON.stringify(res.body)).toBe(200);
+          paid.push((await feeRow(feeId)).paid_payment_id!);
+          expect(await lessonMoney(t, student)).toEqual(before);
+        }
+      }
+      expect((await lines(feeId)).map((l) => l.old_value.paidPaymentId)).toEqual(paid);
+
+      // In every list, the lines, the page, the receipt and the export both still say what they were for.
+      const want = { [lesson]: null, [paid[0]]: 'no_show', [paid[1]]: 'no_show' };
+      for (const path of ['/payments', `/payments/student/${student}`, '/payments/status/confirmed']) {
+        const { data } = (await s.send('get', path, 'staff')).body;
+        expect(Object.fromEntries(data.map((p: { id: string; feeKind: string }) => [p.id, p.feeKind]))).toEqual(want);
+      }
+      const shown = (await s.send('get', '/payments/lines?all=true', 'staff')).body.data;
+      const rows = (shown.lines ?? shown) as { paymentId: string; feeKind: string | null }[];
+      expect(rows).toHaveLength(5);
+      for (const row of rows) expect(row.feeKind).toBe(want[row.paymentId]);
+      for (const id of paid) {
+        expect((await s.send('get', `/payments/${id}/details`, 'staff')).body.data).toMatchObject({ feeKind: 'no_show', displayStatus: 'voided' });
+        expect((await s.send('get', `/payments/${id}/receipt`, 'staff')).body.data).toMatchObject({ feeKind: 'no_show', enrollmentTotalPaid: 470, enrollmentCreditBalance: 270 });
+      }
+      const csv = (await s.send('get', '/payments/export?all=true', 'owner')).text;
+      expect(csv.match(/No-show fee/g)!.length).toBeGreaterThanOrEqual(2);
+      // Never offered as credit, and refused as one.
+      const offered = (await s.send('get', `/payments/credits-to-refund?studentId=${student}`, 'owner')).body.data;
+      expect(offered[0].enrollments[0].payments.map((p: { paymentId: string }) => p.paymentId)).toEqual([lesson]);
+      expect((await s.send('post', `/students/${student}/refund-credit`, 'owner', { reasonCode: 'overpaid', note: null, refunds: [{ paymentId: paid[0], amount: 10, refundMethod: 'cash' }] })).status).toBe(400);
+    });
+
+    it('asked for by staff: nothing until it is approved, and the request says that it is a fee; then the approver is the one in the line', async () => {
+      const { t, s, student, feeId, before, was, paymentId, lesson } = await paidFee();
+      expect((await voidIt(s, paymentId, 'staff')).status).toBe(403);
+      const ask = (id: string) => s.send('post', '/approvals', 'staff', { requestType: 'payment_void', subjectId: id, amount: null, reasonCode: 'duplicate_payment', note: null, details: {} });
+      const asked = await ask(paymentId);
+      expect(asked.status).toBe(201);
+      expect((await ask(lesson)).status).toBe(201);
+      expect([await statuses(feeId), await lines(feeId)]).toEqual([['paid'], []]);
+      for (const [view, role] of [['waiting', 'owner'], ['mine', 'staff']] as const) {
+        const { data } = (await s.send('get', `/approvals?view=${view}`, role)).body;
+        expect(Object.fromEntries(data.map((r: { subjectId: string; feeKind: string | null }) => [r.subjectId, r.feeKind]))).toEqual({ [paymentId]: 'no_show', [lesson]: null });
+      }
+      expect((await s.send('get', `/approvals/${asked.body.data.id}`, 'owner')).body.data.feeKind).toBe('no_show');
+      const res = await s.send('post', `/approvals/${asked.body.data.id}/approve`, 'owner', { confirmSnapshotHash: null });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(await wholeFee(feeId)).toEqual(was);
+      expect((await lines(feeId)).map((l) => [l.actor_user_id, l.new_value.reasonCode])).toEqual([[s.users.owner, 'duplicate_payment']]);
+      expect(await lessonMoney(t, student)).toEqual(before);
+    });
+
+    it("another school's fee is never touched, and its payment isn't found", async () => {
+      const [mine, other] = [await paidFee(), await paidFee()];
+      const was = await other.s.everything();
+      expect((await voidIt(mine.s, other.paymentId)).status).toBe(404);
+      expect((await voidIt(mine.s, mine.paymentId)).status).toBe(201);
+      expect(await other.s.everything()).toBe(was);
+      // A line of this school that names the other's payment makes it nobody's fee there.
+      await pool.query(`INSERT INTO audit_log (tenant_id, action, subject_type, subject_id, old_value) VALUES ($1, $2, 'fee_flag', $3, $4)`,
+        [mine.s.tenantId, LINE, mine.feeId, { paidPaymentId: other.lesson }]);
+      expect(await kinds(other.s, other.student)).toMatchObject({ [other.lesson]: null });
+    });
+
+    it.each(['dropped', 'completed', 'archived'])('a student who is %s: unpaid again and in the list, as any unpaid fee of theirs, and it can be paid again', async (state) => {
+      const { t, s, student, feeId, was, paymentId } = await paidFee();
+      await pool.query(state === 'dropped'
+        ? `UPDATE enrollments SET status = 'withdrawn', withdrawn_at = now() WHERE student_id = $1`
+        : `UPDATE enrollments SET status = 'completed', completed = true, completed_at = now() WHERE student_id = $1`, [student]);
+      if (state === 'archived') await pool.query('UPDATE students SET archived_at = now() WHERE id = $1', [student]);
+      const before = await lessonMoney(t, student);
+      const other = await t.fee(student, 'school');
+      expect((await voidIt(s, paymentId)).status).toBe(201);
+      expect(await wholeFee(feeId)).toEqual(was);
+      expect((await owedFees(s)).map((f) => f.id).sort()).toEqual([feeId, other].sort());
+      expect(await lessonMoney(t, student)).toEqual(before);
+      expect((await t.mark(student, [cash(feeId)])).status).toBe(200);
+      expect(await statuses(feeId, other)).toEqual(['paid', 'outstanding']);
+    });
+
+    describe('at the same moment', () => {
+      /** Until so many of the app's requests wait for a lock. */
+      const waiting = async (n: number) => {
+        for (let tries = 0; tries < 200; tries++) {
+          const { rows } = await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
+          if (rows[0].n >= n) return;
+          await new Promise((done) => setTimeout(done, 25));
+        }
+        throw new Error(`never ${n} waiting`);
+      };
+      /** Keeps something locked until everybody waits for it, in the order they came. */
+      const inOrder = async (sql: string, params: unknown[], requests: (() => PromiseLike<{ status: number }>)[]) => {
+        const holder = await pool.connect();
+        try {
+          await holder.query('BEGIN');
+          await holder.query(sql, params);
+          const answers: Promise<{ status: number }>[] = [];
+          for (const request of requests) {
+            answers.push(Promise.resolve(request()));
+            await waiting(answers.length);
+          }
+          await holder.query('COMMIT');
+          return (await Promise.all(answers)).map((a) => a.status);
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+        }
+      };
+      const PAYMENT = 'SELECT 1 FROM payments WHERE id = $1 FOR UPDATE';
+      /** Stops a void after it has changed the fee, before it is saved. */
+      const pausing = async <T,>(work: (sql: string) => Promise<T>): Promise<T> => {
+        await pool.query(`CREATE FUNCTION pause_it() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(4242); RETURN NEW; END $$`);
+        await pool.query(`CREATE TRIGGER pause_it BEFORE INSERT ON audit_log FOR EACH ROW WHEN (NEW.action = '${LINE}') EXECUTE FUNCTION pause_it()`);
+        try {
+          return await work('SELECT pg_advisory_xact_lock(4242)');
+        } finally {
+          await pool.query('DROP TRIGGER pause_it ON audit_log; DROP FUNCTION pause_it();');
+        }
+      };
+      const fix = (s: CorrectionSchool, id: string) => () => s.send('post', `/payments/${id}/correct`, 'admin', { amount: 60, date: TODAY, paymentMethod: 'check', referenceNumber: null, note: 'typo' });
+
+      it('two voids: one is saved, and the fee changes once', async () => {
+        const { s, feeId, was, paymentId } = await paidFee();
+        expect(await inOrder(PAYMENT, [paymentId], [() => voidIt(s, paymentId), () => voidIt(s, paymentId, 'admin')])).toEqual([201, 400]);
+        expect([await wholeFee(feeId), (await lines(feeId)).map((l) => l.actor_user_id)]).toEqual([was, [s.users.owner]]);
+      });
+
+      it('a void and a correction: the first one counts', async () => {
+        const [a, b] = [await paidFee(), await paidFee()];
+        const first = await inOrder(PAYMENT, [a.paymentId], [() => voidIt(a.s, a.paymentId), fix(a.s, a.paymentId)]);
+        expect(first[0]).toBe(201);
+        expect(first[1]).toBeGreaterThanOrEqual(400);
+        expect(first[1]).toBeLessThan(500);
+        expect([await statuses(a.feeId), (await lines(a.feeId)).length]).toEqual([['outstanding'], 1]);
+        expect(await inOrder(PAYMENT, [b.paymentId], [fix(b.s, b.paymentId), () => voidIt(b.s, b.paymentId)])).toEqual([201, 400]);
+        expect([await statuses(b.feeId), (await lines(b.feeId)).length]).toEqual([['paid'], 0]);
+      });
+
+      it('a waiver while the void is being saved waits, and then waives the unpaid fee', async () => {
+        const { s, feeId, paymentId } = await paidFee();
+        const answers = await pausing((sql) => inOrder(sql, [], [
+          () => voidIt(s, paymentId),
+          () => s.send('post', `/fee-flags/${feeId}/waive`, 'owner', { reason: 'Kind' }),
+        ]));
+        expect(answers).toEqual([201, 200]);
+        expect([await statuses(feeId), (await lines(feeId)).length]).toEqual([['waived'], 1]);
+      });
+
+      it('"Mark paid" while the void is being saved is refused; right after it, it works', async () => {
+        const { t, s, student, feeId, paymentId } = await paidFee();
+        await pausing(async (sql) => {
+          const holder = await pool.connect();
+          await holder.query('BEGIN');
+          await holder.query(sql);
+          const voided = Promise.resolve(voidIt(s, paymentId));
+          await waiting(1);
+          expect((await t.mark(student, [cash(feeId)])).status).toBe(409);
+          await holder.query('COMMIT');
+          holder.release();
+          expect((await voided).status).toBe(201);
+        });
+        expect((await t.mark(student, [cash(feeId)])).status).toBe(200);
+      });
+    });
+
+    it('the line can\'t be written: no void, and the fee stays paid', async () => {
+      const { s, feeId, paymentId } = await paidFee();
+      const had = await records(s);
+      const was = await s.everything();
+      await pool.query(`CREATE FUNCTION refuse_it() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$`);
+      await pool.query(`CREATE TRIGGER refuse_it BEFORE INSERT ON audit_log FOR EACH ROW WHEN (NEW.action = '${LINE}') EXECUTE FUNCTION refuse_it()`);
+      try {
+        expect((await voidIt(s, paymentId)).status).toBe(500);
+      } finally {
+        await pool.query('DROP TRIGGER refuse_it ON audit_log; DROP FUNCTION refuse_it();');
+      }
+      expect([await records(s), await s.everything(), await statuses(feeId)]).toEqual([had, was, ['paid']]);
+    });
   });
 });

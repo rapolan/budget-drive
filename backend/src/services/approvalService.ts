@@ -44,10 +44,11 @@ import { AppError } from '../middleware/errorHandler';
 import { createLogger } from '../utils/logger';
 import { keysToCamel } from '../utils/caseConversion';
 import { OtherSchoolHours, UserRole } from '../types';
-import { Queryable, poolQueryable, loadEnrollmentBalances, round2, totalOutstanding } from './balanceService';
+import { Queryable, poolQueryable, feePaymentsSql, loadEnrollmentBalances, round2, totalOutstanding } from './balanceService';
 import { recordAudit, AuditAction, AuditSubjectType } from './auditService';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantToday } from '../utils/tenantTime';
+import type { FeeKind } from '../utils/feeKind';
 import { isPaymentMethod, PAYMENT_METHODS } from '../utils/paymentMethods';
 import { isValidUUID } from '../middleware/validate';
 import { snapshotHash } from '../utils/canonicalJson';
@@ -139,6 +140,8 @@ export interface ApprovalRequestListItem extends ApprovalRequest {
   decidedByName: string | null;
   /** Of a fee to waive: the instructor it is owed to; null for the school's, and for every other request. */
   owedToName: string | null;
+  /** Of a payment to void: the fee it paid, which is unpaid again after it (§67); null for lessons or a course, and for every other request. */
+  feeKind: FeeKind | null;
   // The school's calendar day the request was made / decided (tenant time).
   requestedOn: string;
   decidedOn: string | null;
@@ -1315,7 +1318,7 @@ export async function waiveLessonFees(
 
 export type ApprovalListView = 'waiting' | 'mine' | 'decided';
 
-const LIST_COLUMNS = (tzParam: number) => `
+const LIST_COLUMNS = (tzParam: number, tenantParam: number) => `
   ar.*,
   s.full_name AS student_name,
   ((ar.requested_at AT TIME ZONE $${tzParam})::date)::text AS requested_on,
@@ -1330,7 +1333,9 @@ const LIST_COLUMNS = (tzParam: number) => `
     (SELECT i.full_name FROM fee_flags ff
        JOIN lessons l ON l.id = ff.lesson_id AND l.tenant_id = ff.tenant_id
        JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = ff.tenant_id
-      WHERE ff.id = ar.subject_id AND ff.tenant_id = ar.tenant_id AND ff.payee = 'instructor') END AS owed_to_name`;
+      WHERE ff.id = ar.subject_id AND ff.tenant_id = ar.tenant_id AND ff.payee = 'instructor') END AS owed_to_name,
+  CASE WHEN ar.request_type = 'payment_void' THEN
+    (SELECT fees.kind FROM ${feePaymentsSql(tenantParam)} fees WHERE fees.id = ar.subject_id) END AS fee_kind`;
 
 function mapListItem(row: Record<string, unknown>): ApprovalRequestListItem {
   return {
@@ -1339,6 +1344,7 @@ function mapListItem(row: Record<string, unknown>): ApprovalRequestListItem {
     requestedByName: (row.requested_by_name as string | null) ?? null,
     decidedByName: (row.decided_by_name as string | null) ?? null,
     owedToName: (row.owed_to_name as string | null) ?? null,
+    feeKind: (row.fee_kind as FeeKind | null) ?? null,
     requestedOn: row.requested_on as string,
     decidedOn: (row.decided_on as string | null) ?? null,
   };
@@ -1381,7 +1387,7 @@ export async function listRequests(
     order = 'ar.decided_at DESC';
   }
   const result = await query(
-    `SELECT ${LIST_COLUMNS(2)}
+    `SELECT ${LIST_COLUMNS(2, 1)}
        FROM approval_requests ar
        LEFT JOIN students s ON s.id = ar.student_id AND s.tenant_id = ar.tenant_id
       WHERE ${where.join(' AND ')}
@@ -1407,7 +1413,7 @@ export async function getSummary(tenantId: string, actor: Actor): Promise<{ wait
 export async function getRequest(tenantId: string, actor: Actor, requestId: string): Promise<ApprovalRequestListItem> {
   const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
   const result = await query(
-    `SELECT ${LIST_COLUMNS(3)}
+    `SELECT ${LIST_COLUMNS(3, 2)}
        FROM approval_requests ar
        LEFT JOIN students s ON s.id = ar.student_id AND s.tenant_id = ar.tenant_id
       WHERE ar.id = $1 AND ar.tenant_id = $2`,

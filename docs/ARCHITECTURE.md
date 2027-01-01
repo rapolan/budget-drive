@@ -2478,11 +2478,25 @@ The student-level balance now sums **all** of a student's enrollments (BTW + DE)
 **A fee paid to the school is not lesson money (fix/fees-part-2).** A no-show or late-cancellation fee is in no program's cost, so its payment counts in no balance either. Before, a $50 fee took lesson credit from $270 to $320, and a student who owed $90 seemed to owe $40.
 
 - **One rule, in `balanceService`:** `feePaymentsSql` lists the payments that were for a fee. `lessonMoneySql` leaves them out of a sum, `feeKindJoinSql` names them in a list. **A new query that adds up payments for a balance uses `lessonMoneySql`; one that says what the school received doesn't.**
-- **How one is recognized:** the fee points at it (`fee_flags.paid_payment_id`), or it corrects one that is (`payments.corrects_payment_id`, any number of times). Never `payments.payment_type`: anyone who records a payment can choose `cancellation_fee`. No column and no migration, so fees paid before this are right too, and no locked payment (§107) was touched.
+- **How one is recognized:** the fee points at it (`fee_flags.paid_payment_id`), the fee pointed at it until it was voided (the `fee_flag.unpaid_after_void` line, below), or it corrects one that is (`payments.corrects_payment_id`, any number of times). Never `payments.payment_type`: anyone who records a payment can choose `cancellation_fee`. No column and no migration, so fees paid before this are right too, and no locked payment (§107) was touched.
 - **Left out of:** every site above, credits to refund, who owes you with its "last payment", the running balance in the history, "Last paid" under a student's balance, and the choice of program for a new payment (`resolveTargetEnrollmentForPayment`).
 - **Still counted as money received:** Collected, refunds and by method, the number of payments, the payments list, the history, the receipt and the export. There it is named "No-show fee" or "Late-cancellation fee" (`feeKind` on the payment). Its receipt leaves out the program's totals, which don't count it. It also still counts for "has money records" (delete, §66) and for the warning about a payment that looks like a duplicate.
 - **Refund credit** refuses a fee's payment (400). The payment itself can be refunded, voided and corrected as any other, and the lesson balance stays as it is.
-- **After a void the fee stays `paid`.** It does not become unpaid again: nothing sets a fee back when its payment is voided.
+- **After a void the fee is unpaid again** (fix/fee-after-void): `outstanding`, for its full amount, with the same reason, lesson, program and payee, so it shows wherever unpaid fees show and can be marked paid again. `reopenFeeOfVoidedPayment` (`services/feeAfterVoid.ts`) does it from `createAdjustmentTx`, where a direct void and one that staff asked for (§73) both pass, in the void's own transaction.
+
+  | What happens to the payment | The fee |
+  |---|---|
+  | Voided | unpaid again |
+  | Refunded, a part or everything | stays paid |
+  | A part refunded, then the rest voided | unpaid again, for the full amount |
+  | Corrected | stays paid, by the new payment; a void of that one makes it unpaid, also after several corrections |
+
+  - Only a fee that is `paid` and owed to the school. One that was waived, cleared or is unpaid already isn't touched, and an instructor's fee has no payment.
+  - The student may be dropped, completed or archived: an unpaid fee of theirs was already listed and could be marked paid, and this one is no different.
+  - **The voided payment stays a fee's payment**, also after the fee is paid again. `paid_payment_id` can point at one payment only, so the line in `audit_log` keeps the earlier one: action `fee_flag.unpaid_after_void`, the fee, who and when; old value `{ status: 'paid', paidPaymentId }`, new value `{ status: 'outstanding', amount, reasonCode, voidedPaymentId, voidAdjustmentId }`. **`feePaymentsSql` reads `paidPaymentId` from it, so never rename that key or the action.** It is the one place where money is read from the logbook: nobody can change or delete a line.
+  - **Locks:** first the payment, then the fee. "Mark paid" and a waiver lock the fee and never ask for a payment that exists, so nobody waits in a circle. Two voids wait for each other on the payment, and the second is refused.
+  - The question before the void says "The fee becomes unpaid again.", with ", for its full amount" when a part was refunded. So do the request of staff and the page of whoever decides it.
+  - **Voided before this change:** those fees stay `paid`, and the app has no step that changes them.
 
 **The close-out balance excludes the lessons being cancelled** (`excludeLessonIds`). A scheduled future lesson's cost is part of the normal total. If the close-out counted it, it would keep owed, or write off, money for lessons that are about to be cancelled. Preview, close-out and archive therefore use the balance as it will stand after the cancellations.
 
@@ -2965,8 +2979,9 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
     - **Without `fees`** (a page that was open before the update) it still works when everything is owed to one instructor. With a school fee or two instructors: 409, "Reload the page and try again."
     - `POST /fee-flags/:id/record-payment` asks for the same `method` and `paidOn`. The app no longer calls it: "Take a payment" in the full record opens the same window for that one fee.
     - The payment goes to the program the fee came from (`fee_flags.enrollment_id`), so it also works for a student who was dropped, archived or only takes driver education. It counts in no balance (§67).
+    - There is no "undo" for a fee paid to the school: void its payment, and the fee is unpaid again (§67).
   - **Undo** (`POST /fee-flags/:id/undo-paid-to-instructor`, owner/admin only) → back to `outstanding`, the three columns cleared.
-  - Mark, office mark and undo are each written to `audit_log` (old → new, who, when) in the same transaction.
+  - Mark, office mark and undo are each written to `audit_log` (old → new, who, when) in the same transaction. So is a fee that is unpaid again after a void (`fee_flag.unpaid_after_void`, §67).
 - **Waive** stays owner/admin only (staff now 403). The instructor sees "Waived" and the date, never the reason or who.
 - **Labels.** Instructor: Outstanding, Paid to you, Waived, Cleared (assumed paid). Office: Outstanding, Paid, "Paid to Maria Lopez", Waived, Cleared (assumed paid), each with who marked it (`GET /students/:id/fee-flags/history`, office roles).
 
@@ -2978,7 +2993,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 **What the screen says after a fee is cleared (fix/clearing-fees).**
 
-- **One list of what shows a fee:** `refreshFeeViews` (`utils/refreshFeeViews.ts`). Waive, Record payment, Mark paid, "Paid to me", undo, a decided request (§73) and every mark or correction of a lesson (§107) call it, so the student's page and record, the list, Home, Payments, the balance and the fee's own window are read again at once. A new screen that shows a fee under a new query key goes in that list, and in the test of it.
+- **One list of what shows a fee:** `refreshFeeViews` (`utils/refreshFeeViews.ts`). Waive, Record payment, Mark paid, "Paid to me", undo, a void of a payment (§67), a decided request (§73) and every mark or correction of a lesson (§107) call it, so the student's page and record, the list, Home, Payments, the balance and the fee's own window are read again at once. A new screen that shows a fee under a new query key goes in that list, and in the test of it.
 - **"Fee due" in the open record** goes by the unpaid fees themselves, not by the student the record was opened with: that one is a copy and never changes while the record is open.
 - A waive or a payment of one fee that fails says why, and the form stays open with the reason that was typed. One press is one request.
 - **A payment never clears a fee by itself.** Record Payment says so (`UnpaidFeeNotice`): "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it.", with "owed to Maria Lopez" where it is an instructor's, or the number and the total of several and what of it is whose. Only for the roles that may read a student's fees; nothing is asked for otherwise. "See fee" opens `MarkFeesPaidDialog` over the payment (owner, admin and staff), so what was typed stays. After it the balance under the payment is read again.
@@ -3058,7 +3073,7 @@ Staff ASK for money and certificate changes; an owner or admin approves or decli
 | Type | Subject | Who may ask | Who approves | What approval does |
 |---|---|---|---|---|
 | `payment_refund` | payment | staff | owner/admin | the refund adjustment (§41), with `refundMethod` |
-| `payment_void` | payment | staff | owner/admin | the void adjustment: kept in history, out of totals and balances |
+| `payment_void` | payment | staff | owner/admin | the void adjustment: kept in history, out of totals and balances. The fee it paid, if any, is unpaid again (§67); the list says so with `feeKind`, beside the request and not in its snapshot or hash |
 | `payment_correction` | payment | staff | owner/admin | void "entered in error" + a new linked payment (`payments.corrects_payment_id`); a confirmed payment with no adjustments only; the student never changes |
 | `credit_refund` | student | staff | owner/admin | the §67 credit refund, `details.refunds` per payment |
 | `write_off` | student | staff | owner/admin | the §67 write-off of what is owed AT APPROVAL (the request carries no figure; the approver sees it) |
@@ -3074,7 +3089,7 @@ Write-off reversal, payment arrangements and undoing "Paid to instructor" stay d
 - **Approved against the record as it is now.** At request time the record is snapshotted (`snapshot`, `snapshot_hash` = SHA-256). At approval it is re-read under `FOR UPDATE`; if the hash differs the approval is refused with 409 `RECORD_CHANGED` and `meta { requested, current, currentHash }`. The approver re-sends `confirmSnapshotHash = currentHash` after looking; the row records `reconfirmed = true`.
 - One pending request per (school, type, record): a second -> 409 `REQUEST_ALREADY_PENDING`.
 - **Owner/admin act directly** through the existing endpoints (refund, adjustments, refund-credit, write-off, waive, certificate record/complete-and-issue) and the new `POST /payments/:id/correct` and `POST /certificates/:id/void-issued`. Each direct action writes an `approval_requests` row with `direct = true` and requester = approver, so it is logged the same way, and is kept out of the request lists. The pre-§73 endpoints keep their response shapes and error wording.
-- Every request, approval, decline and what it did is written to `audit_log` (§72) in the same transaction: `approval.requested|approved|declined`, `payment.refunded|voided|corrected`, `credit.refunded`, `balance.written_off`, `fee_flag.waived`, `certificate.issued|voided|blank_voided`, `setting.staff_can_issue_certificates`. The line of a decline only says that there is a reason (`hasReason`, since fix/small-things-2); the text stays in `approval_requests`. Lines from before that keep the text.
+- Every request, approval, decline and what it did is written to `audit_log` (§72) in the same transaction: `approval.requested|approved|declined`, `payment.refunded|voided|corrected`, `credit.refunded`, `balance.written_off`, `fee_flag.waived`, `fee_flag.unpaid_after_void`, `certificate.issued|voided|blank_voided`, `setting.staff_can_issue_certificates`. The line of a decline only says that there is a reason (`hasReason`, since fix/small-things-2); the text stays in `approval_requests`. Lines from before that keep the text.
 
 **Schema (migration `015_approvals.sql`):**
 
@@ -4652,7 +4667,7 @@ The same for money: one line in `audit_log` for each event, on the same client a
 | `payment.recorded` | recorded, also while booking one or several lessons (§127, §128) and when a fee is paid | `createPayment` |
 | `payment.received` | pending became confirmed, by `POST /payments/:id/received` or by an edit | `markPaymentAsReceived`, `updatePayment` |
 | `payment.details_changed` | any other edit | `updatePayment` |
-| `payment.refunded`, `payment.voided` | a refund or a void | `createAdjustmentTx` |
+| `payment.refunded`, `payment.voided` | a refund or a void; a fee that is unpaid again after the void has a line of its own (§67) | `createAdjustmentTx` |
 | `payment.corrected` | a correction: ONE line, on the original, for the voided and the new payment | `approvalService` |
 | `credit.refunded` | credit paid back: ONE line, on the student, with every payment in it | `refundStudentCreditTx` |
 
@@ -5576,7 +5591,7 @@ A change to either, or to its form, is a new version.
 - `certificate.issued`, on the certificate: as before, and `version` and `facts`, the list that was hashed. It is written in `insertIssuedCertificateRow`, the one place that writes an issued certificate: directly, after approval, complete and issue, a replacement, and from a worksheet (§74).
 - `enrollment.completed`, on the enrollment: `completionHash`, `version`, `facts`. It is written in `completeLockedProgram`, the one place that completes a program, used by `markEnrollmentCompleted` and `completeAndIssueDeCertificate`.
 
-Nothing personal is in either. The salt is in no line, no answer and no log. No page and no route reads the audit log, so nothing new is shown; a test looks for a new reader.
+Nothing personal is in either. The salt is in no line, no answer and no log. No page and no route shows anything from the audit log, so nothing new is shown; a test looks for a new reader. The one rule that reads it takes the id of a fee's voided payment (§67).
 
 **At the same moment.** Completing locks the student and then the enrollment (`lockProgram`), the order of adding hours from another school (§123), and reads the hours after that. A lesson is read as it is just before or just after a correction, never half. An approval of "complete and issue" locks in the same order.
 
@@ -6262,7 +6277,7 @@ A page is 50 rows, at most 100.
 
 **Files:** `pages/Payments.tsx`, `pages/Payment.tsx`, `pages/ByInstructor.tsx`, `components/payments/page/`, `components/fees/WaiveFeeDialog.tsx`, `utils/paymentWords.ts` (the words of days, methods and reasons).
 
-Left as it was: voiding the payment of a fee doesn't bring the fee back; "Last paid" also counts a payment that was voided later.
+Voiding the payment of a fee brings the fee back in "Unpaid fees" (§67). Left as it was: "Last paid" also counts a payment that was voided later.
 
 Pictures: [phone, before and after](screenshots/payments-page-phone.webp), [laptop, before and after](screenshots/payments-page-laptop.webp), [the new pages](screenshots/payments-page-new.webp). Tests: TESTING.md §2.183.
 

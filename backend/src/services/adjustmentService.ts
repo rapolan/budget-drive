@@ -26,6 +26,7 @@ import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql } from '../utils/tenantTime';
 import { PAYMENT_METHODS, PaymentMethod, isPaymentMethod } from '../utils/paymentMethods';
 import type { Queryable } from './balanceService';
+import { reopenFeeOfVoidedPayment } from './feeAfterVoid';
 import { logPaymentAdjusted, PAYMENT_DATE_TEXT_SQL, type PaymentRow } from './paymentAudit';
 
 const logger = createLogger('AdjustmentService');
@@ -311,7 +312,9 @@ export async function createAdjustment(
  * createAdjustment's body, on the caller's open transaction (approvals,
  * docs/ARCHITECTURE.md §73: the adjustment, the approval decision and the
  * audit lines commit together or not at all). Locks the payment itself, and
- * writes the line in audit_log.
+ * writes the line in audit_log. Every void passes here, a direct one and one
+ * that staff asked for: when it was the payment of a fee, the fee is unpaid
+ * again (§67).
  */
 export async function createAdjustmentTx(
   client: Queryable,
@@ -322,12 +325,16 @@ export async function createAdjustmentTx(
 ): Promise<PaymentAdjustment> {
   const { adjustment, payment } = await saveAdjustmentTx(client, tenantId, paymentId, userId, input);
   await logPaymentAdjusted(client, tenantId, userId, input.adjustmentType, payment, adjustment);
+  if (input.adjustmentType === 'void') {
+    await reopenFeeOfVoidedPayment(client, tenantId, userId, { paymentId, adjustmentId: adjustment.id, reasonCode: adjustment.reasonCode });
+  }
   return adjustment;
 }
 
 /**
  * The same without the line, for a correction: its void and its new payment
- * are one event, with one line (paymentAudit.logPaymentCorrected).
+ * are one event, with one line (paymentAudit.logPaymentCorrected). A fee it paid
+ * stays paid, by the new payment.
  */
 export async function saveAdjustmentTx(
   client: Queryable,

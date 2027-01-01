@@ -10,6 +10,8 @@ import type { Payment, AdjustmentReasonCode } from '@/types';
 import { formatMoney } from '@/utils/moneyFormat';
 import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
+import { feeAfterVoid } from '@/utils/feeFlagLabels';
+import { refreshFeeViews } from '@/utils/refreshFeeViews';
 import { useSendOnce } from '@/hooks/useSendOnce';
 
 interface VoidDialogProps {
@@ -36,7 +38,8 @@ const VOID_REASON_CODES: AdjustmentReasonCode[] = ['entered_in_error', 'duplicat
  * Void dialog (payments-adjustments) - explains that a void cancels the
  * FULL remaining amount (no amount field - there is nothing to edit) and
  * points to Refund if money is actually going back to the family. Reason
- * required; note required for "Other". Submits via
+ * required; note required for "Other". Of a fee's payment it says that the
+ * fee is unpaid again after it (docs/ARCHITECTURE.md §67). Submits via
  * POST /payments/:id/adjustments (adjustmentType: 'void').
  */
 export const VoidDialog: React.FC<VoidDialogProps> = ({
@@ -77,9 +80,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-      queryClient.invalidateQueries({ queryKey: ['students'] });
-      queryClient.invalidateQueries({ queryKey: ['approvals'] });
+      refreshFeeViews(queryClient);
       onClose();
     },
     onError: (err: unknown) => {
@@ -133,6 +134,7 @@ export const VoidDialog: React.FC<VoidDialogProps> = ({
           Voiding cancels the full remaining amount ({formatMoney(remainingAmount)}) on this payment - it's for
           correcting a record that shouldn't have been entered this way, not for money going back to the family.
         </p>
+        {payment.feeKind && <p className="mt-2 font-semibold">{feeAfterVoid(remainingAmount < Number(payment.amount))}</p>}
         <button
           type="button"
           disabled={mutation.isPending}

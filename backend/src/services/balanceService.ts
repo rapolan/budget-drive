@@ -39,7 +39,7 @@
 import { PoolClient } from 'pg';
 import { query } from '../config/database';
 import { EnrollmentPaymentSummary } from '../types';
-import { feeKindSql } from '../utils/feeKind';
+import { feeKindSql, UNPAID_AFTER_VOID } from '../utils/feeKind';
 import { isStudentCostCountedStatus, STUDENT_COST_SQL_CONDITION } from '../utils/lessonCostFilter';
 
 /** Anything that can run a query: the pool helper or a transaction client. */
@@ -53,9 +53,11 @@ export const poolQueryable: Queryable = { query: query as unknown as PoolClient[
  * late-cancellation fee is in no program's cost, so its payment is not lesson
  * money and counts in no balance. It stays money the school received.
  *
- * A payment is a fee's when the fee points at it (fee_flags.paid_payment_id), or
- * when it corrects one that is. Never by payments.payment_type: anyone who
- * records a payment can choose that.
+ * A payment is a fee's when the fee points at it (fee_flags.paid_payment_id),
+ * when the fee pointed at it until it was voided (the line of that void in
+ * audit_log, which nobody can change or delete: services/feeAfterVoid.ts), or when
+ * it corrects one that is. Never by payments.payment_type: anyone who records a
+ * payment can choose that.
  *
  * A subquery with one row for each such payment, `id` and the fee's `kind`;
  * tenantParam is the number of the tenant's parameter.
@@ -64,6 +66,10 @@ export const feePaymentsSql = (tenantParam = 1): string => `(
   WITH RECURSIVE fee_payments(id, kind) AS (
     SELECT ff.paid_payment_id, ${feeKindSql('ff.reason')}
       FROM fee_flags ff WHERE ff.tenant_id = $${tenantParam} AND ff.paid_payment_id IS NOT NULL
+    UNION
+    SELECT (line.old_value->>'paidPaymentId')::uuid, ${feeKindSql('ff.reason')}
+      FROM audit_log line JOIN fee_flags ff ON ff.id = line.subject_id AND ff.tenant_id = line.tenant_id
+     WHERE line.tenant_id = $${tenantParam} AND line.subject_type = 'fee_flag' AND line.action = '${UNPAID_AFTER_VOID}'
     UNION
     SELECT corrected.id, fee.kind
       FROM payments corrected JOIN fee_payments fee ON corrected.corrects_payment_id = fee.id

@@ -73,6 +73,7 @@ function directAdjustmentDb(adjustmentRow: Record<string, unknown>) {
       }]);
     }
     if (/INSERT INTO audit_log/.test(sql)) return queryResult([]);
+    if (/FROM fee_flags ff/.test(sql)) return queryResult([]); // the payment of no fee (§67)
     throw new Error(`unexpected client query: ${sql}`);
   });
 }
