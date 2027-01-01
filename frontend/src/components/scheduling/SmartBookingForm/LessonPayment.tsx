@@ -31,7 +31,7 @@ export const UnpaidFeeNote: React.FC<{ studentId: string }> = ({ studentId }) =>
   );
 };
 
-// The order of the form's own picture; the values and names are Record Payment's.
+// The order of the form's own picture; the values and names are Take a payment's.
 const ORDER: PaymentMethod[] = ['cash', 'credit', 'zelle', 'venmo', 'check', 'paypal'];
 const METHODS = [...METHOD_CHOICES].sort((a, b) => ORDER.indexOf(a.value) - ORDER.indexOf(b.value));
 

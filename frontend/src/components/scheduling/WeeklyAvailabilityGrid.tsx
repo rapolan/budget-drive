@@ -5,6 +5,7 @@ import { WeekDayAvailabilityInput } from '@/types';
 import { Button } from '@/components/common';
 import { formatHours } from '@/utils/formatHours';
 import { WINDOW_FIELD } from '@/components/common/windowLook';
+import { logProblem } from '@/utils/logProblem';
 
 interface WeeklyAvailabilityGridProps {
   instructorId: string;
@@ -100,7 +101,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
         setDefaultMaxStudents(settings.defaultMaxStudentsPerDay);
       }
     } catch (err) {
-      console.error('Error loading scheduling settings:', err);
+      logProblem('Error loading scheduling settings:', err);
     }
   };
 
@@ -130,7 +131,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
       if (!stillCurrent()) return;
       const apiError = err as { response?: { data?: { error?: string } } };
       setError(apiError.response?.data?.error || 'Failed to load availability');
-      console.error('Error loading availability:', err);
+      logProblem('Error loading availability:', err);
     } finally {
       if (stillCurrent()) setLoading(false);
     }
@@ -212,7 +213,7 @@ export const WeeklyAvailabilityGrid: React.FC<WeeklyAvailabilityGridProps> = ({
     } catch (err) {
       const apiError = err as { response?: { data?: { error?: string } }; message?: string };
       setError(apiError.response?.data?.error || apiError.message || 'Failed to save availability');
-      console.error('Error saving weekly availability:', err);
+      logProblem('Error saving weekly availability:', err);
     } finally {
       setSaving(false);
     }

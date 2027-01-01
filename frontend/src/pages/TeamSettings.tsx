@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { getInitials } from '@/utils/userDisplay';
 import { StatusLabel } from '@/components/common/StatusLabel';
+import { logProblem } from '@/utils/logProblem';
 
 // What to print for a team member in the User column. A member with a name
 // shows name over email. One without shows their email over an accurate note
@@ -294,7 +295,7 @@ export const ResetPasswordModal = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy:', err);
+      logProblem('Failed to copy:', err);
     }
   };
 
@@ -470,7 +471,7 @@ export const ResendInviteModal = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy:', err);
+      logProblem('Failed to copy:', err);
     }
   };
 
@@ -537,7 +538,7 @@ export const InviteModal = ({ onClose }: { onClose: () => void }) => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy:', err);
+      logProblem('Failed to copy:', err);
     }
   };
 

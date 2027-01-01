@@ -189,11 +189,11 @@ export const InstructorEarningsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* BDP Fees: always 0 while BSV is off (instructorService), so not shown (§23) */}
+              {/* App fees: always 0 while BSV is off (instructorService), so not shown (§23) */}
               {bsvOn && <div className="page-card p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
+                    <p className="text-sm font-medium text-tx-secondary">App fees</p>
                     <p className="mt-2 text-3xl font-bold text-status-warning-text">
                       ${earnings.totalFees.toFixed(8)}
                     </p>
@@ -213,7 +213,7 @@ export const InstructorEarningsPage: React.FC = () => {
                     <p className="mt-2 text-3xl font-bold text-primary">
                       ${earnings.netEarnings.toFixed(2)}
                     </p>
-                    {bsvOn && <p className="mt-1 text-sm text-tx-secondary">After BDP fees</p>}
+                    {bsvOn && <p className="mt-1 text-sm text-tx-secondary">After app fees</p>}
                   </div>
                   <DollarSign className="h-12 w-12 text-primary" />
                 </div>

@@ -29,10 +29,10 @@ export const STATE_LABELS: Record<StockState, string> = {
   issued: 'Issued',
   voided: 'Voided',
   lost_stolen: 'Lost or stolen',
-  issued_before_bdp: 'Issued before BDP',
+  issued_before_bdp: 'Issued before this app',
 };
 
-/** A label inside a sentence: "Issued before BDP" -> "issued before BDP" (only the first letter changes). */
+/** A label inside a sentence: "Issued before this app" -> "issued before this app" (only the first letter changes). */
 export const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
 
 export const SERIAL_CHANGED = 'SERIAL_CHANGED';

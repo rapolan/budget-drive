@@ -129,8 +129,8 @@ describe('certificateStockApi', () => {
 });
 
 describe('inSentence', () => {
-  it('lower-cases only the first letter, so BDP keeps its case', () => {
-    expect(inSentence('Issued before BDP')).toBe('issued before BDP');
+  it('lower-cases only the first letter, so a name keeps its case', () => {
+    expect(inSentence('Issued before DL 400')).toBe('issued before DL 400');
     expect(inSentence('Lost or stolen')).toBe('lost or stolen');
   });
 });

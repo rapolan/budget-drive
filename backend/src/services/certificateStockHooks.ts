@@ -53,7 +53,7 @@ export const STATE_LABELS: Record<StockState, string> = {
   issued: 'Issued',
   voided: 'Voided',
   lost_stolen: 'Lost or stolen',
-  issued_before_bdp: 'Issued before BDP',
+  issued_before_bdp: 'Issued before this app',
 };
 
 /** Why a serial in this state can't be used for a new certificate or void. */
@@ -65,7 +65,7 @@ export function unusableReason(row: Pick<StockSerialRow, 'serial_number' | 'stat
     case 'lost_stolen':
       return `${row.serial_number} was reported lost or stolen. It can't be used.`;
     case 'issued_before_bdp':
-      return `${row.serial_number} was already issued on paper before BDP.`;
+      return `${row.serial_number} was already issued on paper before this app.`;
     case 'issued':
       return `${row.serial_number} has already been issued.`;
     case 'voided':

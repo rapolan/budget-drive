@@ -55,7 +55,7 @@ export const staysPaid = (paid: Fee[]) =>
     ? `The ${one(paid[0])} was already paid and stays as it is.`
     : `The ${paid.length} paid fees (${total(paid)}) stay as they are.`;
 
-/** In Record Payment: "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it." */
+/** In Take a payment: "Diego also has an unpaid $50 no-show fee. This payment doesn't clear it." */
 export const paymentLeavesFees = (firstName: string, unpaid: Fee[]) => {
   if (unpaid.length === 1) return `${firstName} also has an unpaid ${oneOwed(unpaid[0])}. This payment doesn't clear it.`;
   const theirs = owedByInstructor(unpaid);

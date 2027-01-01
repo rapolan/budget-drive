@@ -5,6 +5,7 @@ import { Car, Mail, Lock, Eye, EyeOff, Building2, User, AlertCircle } from 'luci
 import { signupApi } from '@/api/signup';
 import { useAuth } from '@/contexts/AuthContext';
 import { CURRENT_TERMS_VERSION } from '@/content/legalContent';
+import { AppName } from '@/components/common/AppName';
 import { AuthPageShell, GlassInput } from '@/components/common';
 import { Button } from '@/components/common/Button';
 
@@ -188,7 +189,7 @@ export const SignupPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="text-tx-muted hover:text-tx-secondary"
+                className="-mr-3 flex h-11 w-11 items-center justify-center rounded-full text-tx-secondary hover:text-tx-primary"
                 tabIndex={-1}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
@@ -261,7 +262,7 @@ export const SignupPage: React.FC = () => {
         </p>
       </div>
 
-      <p className="text-center text-xs text-tx-muted mt-6">Budget Drive Protocol</p>
+      <AppName />
     </AuthPageShell>
   );
 };

@@ -18,6 +18,7 @@ import { ADJUSTMENT_REASON_LABELS } from '@/utils/adjustmentReasons';
 import { getWriteOffReasonLabel, getWriteOffReversalReasonLabel } from '@/utils/closeOutReasons';
 import { Button } from '@/components/common/Button';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { logProblem } from '@/utils/logProblem';
 
 interface PaymentHistoryModalProps {
   isOpen: boolean;
@@ -92,7 +93,7 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
       setJustCopied(which);
       setTimeout(() => setJustCopied((current) => (current === which ? null : current)), 2000);
     } catch (err) {
-      console.error('Failed to copy to clipboard:', err);
+      logProblem('Failed to copy to clipboard:', err);
     }
   };
 

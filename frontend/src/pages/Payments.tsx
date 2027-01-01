@@ -23,6 +23,7 @@ import { TableOrCards } from '@/components/common/TableOrCards';
 import { SearchField } from '@/components/common/SearchField';
 import { FilterSelect } from '@/components/common/FilterSelect';
 import { FilterButton } from '@/components/common/FilterButton';
+import { logProblem } from '@/utils/logProblem';
 
 type ViewMode = 'table' | 'cards';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
@@ -430,7 +431,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
           ? await paymentsApi.exportAllTimeCsv()
           : await paymentsApi.exportCsv(period.start, period.end);
     } catch (err) {
-      console.error('Failed to export payments:', err);
+      logProblem('Failed to export payments:', err);
       toastError('Could not export payments', 'Please try again.');
       return;
     }
@@ -463,7 +464,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
       const response = await studentsApi.getById(row.studentId);
       return response.data ?? null;
     } catch (err) {
-      console.error('Failed to fetch student for "who owes you" row:', err);
+      logProblem('Failed to fetch student for "who owes you" row:', err);
       toastError('Could not load this student', 'Please try again, or search for them directly below.');
       return null;
     }
@@ -485,7 +486,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
     }
   };
 
-  // "Record payment" from inside the history modal (item 1) - closes the
+  // "Take a payment" from inside the history modal (item 1) - closes the
   // history view and opens the existing PaymentModal for the same
   // student, pre-filled from their current outstandingBalance exactly as
   // PaymentModal already does for every other caller (no new pre-fill
@@ -528,7 +529,7 @@ const Payments: React.FC<{ kept: Kept; keep: (change: Partial<Kept>) => void }> 
               }}
             >
               <Plus className="h-5 w-5 flex-shrink-0" />
-              Record Payment
+              Take a payment
             </Button>
           </>
         }

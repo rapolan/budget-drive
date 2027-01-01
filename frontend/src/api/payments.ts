@@ -73,7 +73,7 @@ export const paymentsApi = {
     return response.data;
   },
 
-  // payment-form-v2: powers the Record Payment form's quick-amount chips
+  // payment-form-v2: powers the Take a payment form's quick-amount chips
   // (next lesson / booked lessons / completed-unpaid / remaining course),
   // all server-derived from the same net-paid/lesson-cost definitions
   // every other balance figure in this app already uses.

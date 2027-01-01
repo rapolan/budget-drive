@@ -132,7 +132,7 @@ export default function NotificationHistory() {
             {bsvOn && <div className="page-card p-6 border-2 border-status-info-border">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-tx-secondary">BDP Fees</p>
+                  <p className="text-sm font-medium text-tx-secondary">App fees</p>
                   <p className="text-2xl font-bold text-primary">{data.stats.totalFeesSats} sats</p>
                   <p className="text-sm text-tx-muted mt-1">
                     ${data.stats.totalFeesUsd.toFixed(10)} USD

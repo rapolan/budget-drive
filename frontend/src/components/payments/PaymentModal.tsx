@@ -47,7 +47,7 @@ type ModalStep = 'form' | 'confirmation';
 const who = (student: Student) => `${student.fullName}${student.email || student.phone ? ` · ${student.email || student.phone}` : ''}`;
 
 /**
- * Record Payment form (payment-form-v2). Booking a lesson takes its payment
+ * Take a payment form (payment-form-v2). Booking a lesson takes its payment
  * itself (docs/ARCHITECTURE.md §127) and doesn't open this one. `onClose` is
  * called once the modal is dismissed, whether a payment was recorded or the
  * user backed out.
@@ -85,7 +85,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
   // Student selector - only shown/needed when the caller didn't already
   // pass a specific student (the Payments page's own header-level
-  // "Record Payment" button, the one entry point with no student in
+  // "Take a payment" button, the one entry point with no student in
   // hand - every other entry point always preselects one).
   const { data: studentsData } = useQuery({
     queryKey: ['students'],
@@ -378,7 +378,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       onSubmit={handleSubmit}
       footer={
         <Button type="submit" variant="primary" loading={createMutation.isPending} disabled={createMutation.isPending}>
-          {createMutation.isPending ? 'Recording...' : 'Record Payment'}
+          {createMutation.isPending ? 'Saving...' : 'Take a payment'}
         </Button>
       }
     >

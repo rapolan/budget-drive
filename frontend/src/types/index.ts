@@ -779,7 +779,7 @@ export interface Lesson {
 // - matches backend/src/types/index.ts's Payment.paymentMethod exactly.
 export type PaymentMethod = 'bsv' | 'mnee' | 'stripe_card' | 'paypal' | 'cash' | 'check' | 'debit' | 'credit' | 'venmo' | 'zelle';
 
-// payment-form-v2: powers the Record Payment form's quick-amount chips.
+// payment-form-v2: powers the Take a payment form's quick-amount chips.
 // null on any field means "nothing to show" (no chip rendered) - never 0
 // used as a stand-in for "not applicable."
 export interface PaymentQuickAmounts {

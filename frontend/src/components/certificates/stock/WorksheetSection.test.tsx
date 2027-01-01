@@ -91,9 +91,9 @@ describe('Record from worksheet (§74)', () => {
     expect(screen.queryAllByText(/under the 6 required/)).toHaveLength(underRequired ? 1 : 0);
   });
 
-  it('shows a disabled "Worksheet scan · coming soon" box with no upload', () => {
+  it("says nothing of a scan that doesn't exist", () => {
     const { container } = renderWorksheet();
-    expect(screen.getByText('Worksheet scan · coming soon')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/scan|coming soon/i);
     expect(container.querySelector('input[type="file"]')).toBeNull();
   });
 

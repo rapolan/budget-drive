@@ -203,7 +203,7 @@ describe('Approvals', () => {
   });
 });
 
-describe('in a sentence: Record Payment, and correcting a lesson from Home, Lessons and Payments', () => {
+describe('in a sentence: Take a payment, and correcting a lesson from Home, Lessons and Payments', () => {
   const flag = ({ amount, owner, reason = 'No-show' }: Fee) => ({ amount, reason, status: 'outstanding' as const, payee: owner ? 'instructor' as const : 'school' as const, owedToName: owner });
   it.each<[string, string]>([
     [paymentLeavesFees('Ava', [flag(maria)]), "Ava also has an unpaid $50 no-show fee owed to Maria Lopez. This payment doesn't clear it."],

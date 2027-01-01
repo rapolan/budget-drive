@@ -1204,7 +1204,7 @@ Before this task, clicking a "Who owes you" row or a student's history icon open
 
 ### `PaymentHistoryModal`: "Record payment" button, summary strip, contact links, student record link
 
-- **Header "Record payment" button** (`onRecordPayment?: () => void`, optional - omitted entirely in a context with no payment-recording ability, rather than every caller passing a no-op). `Payments.tsx`'s own `handleRecordPaymentFromHistory` closes the history modal and opens the existing `PaymentModal` for the *same* `selectedStudent` - `PaymentModal`'s own pre-existing pre-fill effect (amount defaults to `outstandingBalance`, editable) needed no changes at all, since it already keys off whatever `student` prop it's given.
+- **Header "Take a payment" button** (`onRecordPayment?: () => void`, optional - omitted entirely in a context with no payment-recording ability, rather than every caller passing a no-op). `Payments.tsx`'s own `handleRecordPaymentFromHistory` closes the history modal and opens the existing `PaymentModal` for the *same* `selectedStudent` - `PaymentModal`'s own pre-existing pre-fill effect (amount defaults to `outstandingBalance`, editable) needed no changes at all, since it already keys off whatever `student` prop it's given.
 - **Summary strip** (Total Due, Total Paid, Outstanding, and "Paid, Not Yet Scheduled" when `creditBalance > 0`) reads directly from `student.paymentSummary` - the exact same combined (BTW + DE) figure the rest of the Payments page already sums (`studentService.combinePaymentSummaries`). No second calculation was written for this modal.
 - **Contact info**: `student.email`/`student.phone` rendered as `mailto:`/`tel:` links - the same direct-field approach `Payments.tsx`'s own table/card views already use (not `Students.tsx`'s `getStudentContactDisplay` guardian-fallback helper, to stay consistent with how this specific page already shows contact info everywhere else on it).
 - **"View student record"** (since §111 it opens `/students/:id`; the rest of this point is how it was) calls `onViewStudentRecord(studentId)`, wired in `Payments.tsx` to `navigate('/students', { state: { openStudentId: studentId } })`. `Students.tsx` has no route of its own per-student to link to (its "record" is `StudentModal`, opened via local component state) - this mirrors the existing Dashboard-to-Students `location.state.filter` deep-link convention exactly, just a different state key, rather than inventing a second cross-page navigation mechanism. `Students.tsx` gained one new effect reading `location.state.openStudentId` and calling its own pre-existing `handleSelectSearchedStudent(id)` - the same cached-list-or-fetch-by-id helper the unified search box already used, reused rather than reimplemented.
@@ -1212,7 +1212,7 @@ Before this task, clicking a "Who owes you" row or a student's history icon open
 
 ### `WhoOwesYouList`: row-level "Record payment" button
 
-Each row changed from a single `<button>` to a `<div role="button" tabIndex={0} aria-label="View payment history for <name>">` (a real `<button>` cannot contain a nested interactive `<button>` - invalid HTML) with its own keyboard handling (Enter/Space) preserved. The nested "Record payment" `<button>` calls `e.stopPropagation()` before firing `onRecordPayment(row)`, so clicking it never also triggers the row's own `onSelectStudent`. The explicit `aria-label` on the row (rather than relying on computed text-content accessible name) also resolves what would otherwise be an accessible-name collision between the row and its own nested button - both would otherwise match a text/name query containing "Record payment".
+Each row changed from a single `<button>` to a `<div role="button" tabIndex={0} aria-label="View payment history for <name>">` (a real `<button>` cannot contain a nested interactive `<button>` - invalid HTML) with its own keyboard handling (Enter/Space) preserved. The nested "Take a payment" `<button>` calls `e.stopPropagation()` before firing `onRecordPayment(row)`, so clicking it never also triggers the row's own `onSelectStudent`. The explicit `aria-label` on the row (rather than relying on computed text-content accessible name) also resolves what would otherwise be an accessible-name collision between the row and its own nested button - both would otherwise match a text/name query containing "Take a payment".
 
 ### `handleSelectOwingStudent` silently failing - found and fixed
 
@@ -1347,7 +1347,7 @@ Because both renderings exist in the DOM simultaneously (CSS visibility, not con
 
 A review of this phase's first pass found three regressions - two cosmetic, both checked at the exact widths the review named (360px, 390px for the header; both themes for the sticky cell) - and one functional:
 
-- **Header overflow at phone width.** The header was one `flex items-center justify-between` row - the title block on the left, "Set arrangement"/"Record payment"/close on the right, with no wrap. At 360-390px the two action buttons together are wider than the remaining space next to the title, so they overflowed past the modal's right edge and got clipped instead of wrapping. Fixed by splitting the header into two flex children that stack (`flex-col`) below `sm` and go side-by-side (`sm:flex-row sm:justify-between`) at `sm` and up: the title block (with its own close button, `sm:hidden`) stays on its own row at every width, and the actions block (`flex-col` below `sm`, `sm:flex-row` at `sm`+) gets its own row below the title at narrow widths. "Set arrangement" and "Record payment" switch from `justify-start` (their original fixed-width look) to `justify-center` below `sm` so they read as proper full-width stacked buttons rather than left-aligned labels stranded in a full-width row, flipping back to `justify-start` at `sm`. The close button is intentionally duplicated (one copy `sm:hidden` in the title row, one copy `hidden sm:block` in the actions row) rather than reused across both layouts - keeping two simple, independently-positioned copies avoids a shared-element layout trick that would need its own position logic, and a user never sees both at once since exactly one is ever visible at a given width.
+- **Header overflow at phone width.** The header was one `flex items-center justify-between` row - the title block on the left, "Set arrangement"/"Take a payment"/close on the right, with no wrap. At 360-390px the two action buttons together are wider than the remaining space next to the title, so they overflowed past the modal's right edge and got clipped instead of wrapping. Fixed by splitting the header into two flex children that stack (`flex-col`) below `sm` and go side-by-side (`sm:flex-row sm:justify-between`) at `sm` and up: the title block (with its own close button, `sm:hidden`) stays on its own row at every width, and the actions block (`flex-col` below `sm`, `sm:flex-row` at `sm`+) gets its own row below the title at narrow widths. "Set arrangement" and "Take a payment" switch from `justify-start` (their original fixed-width look) to `justify-center` below `sm` so they read as proper full-width stacked buttons rather than left-aligned labels stranded in a full-width row, flipping back to `justify-start` at `sm`. The close button is intentionally duplicated (one copy `sm:hidden` in the title row, one copy `hidden sm:block` in the actions row) rather than reused across both layouts - keeping two simple, independently-positioned copies avoids a shared-element layout trick that would need its own position logic, and a user never sees both at once since exactly one is ever visible at a given width.
 - **Sticky-cell seam on adjustment sub-rows.** The sticky Actions `<td>` on an adjustment (refund/void) sub-row carried its own `bg-surface2/50`, same as the parent `<tr>`'s own `bg-surface2/50` - but `position: sticky` needs its own opaque-enough backdrop to stay legible over scrolled content, so that cell was painting a SECOND copy of the same translucent tint directly on top of the row's first copy. Two stacked 50%-opacity layers composite to something visibly darker than one layer alone, which is exactly the patch the review caught under the Actions column. Fixed by moving the tint off the `<tr>` entirely and onto every `<td>` in that row individually (including the sticky one) - every cell, sticky or not, now paints exactly the same single `bg-surface2/50` layer, so there's nothing left to visibly differ. Confirmed by screenshotting the adjustment row directly (not just reasoning about the class list) in both light and dark before counting this fixed.
 - **`PaymentRowMenu` clipped by the table's own overflow/sticky context (functional, not cosmetic).** `PaymentRowMenu`'s dropdown (Print receipt/Refund/Void) was `position: absolute` inside the trigger's own `relative inline-block` wrapper, itself inside the table's `overflow-x-auto` scroll container and the sticky `right-0` Actions cell - two independent reasons the menu's real painted area got clipped to a thin grey sliver or buried under later rows' own backgrounds, regardless of viewport size. Fixed by rendering the menu via `createPortal` into `document.body`, positioned `fixed` from the trigger's own `getBoundingClientRect()` - the exact same pattern already used by `TeamSettings.tsx`'s `MoreActionsMenu` for an identical class of problem (see `PaymentRowMenu.tsx`'s own doc comment). On top of that existing pattern, this fix adds: flipping above the trigger when there's no room below it in the viewport (estimated against a fixed menu-height constant, since this menu is always at most 3 short rows); returning focus to the trigger button on Escape (not just closing the menu, which would otherwise strand a keyboard user's focus on nothing); and `z-[60]` rather than `z-50`, since `PaymentHistoryModal`'s own backdrop+panel are already `z-50` and the menu needs to sit one layer above its own modal, not merely above the table.
 
@@ -2594,7 +2594,7 @@ The payload is exactly `{ reasonCode, note, expectedOutstanding, expectedCredit,
 **Students list filter.** Chips **Active / Dropped / Completed / Archived** above the program tabs, defaulting to **Active** (kept per session). The filter runs on the server: `GET /students?status=active|dropped|completed|archived` filters and paginates in SQL and returns `statusCounts: { active, dropped, completed, archived }` for the chips. Any other `status` value is a 400. Without `status` the route behaves exactly as before (non-archived students, no `statusCounts`). Every other count on the page (program tabs, cards, status chips) follows the filter, because it counts only the students loaded. Under the default Active filter the BTW "Completed" card and chip are therefore mostly empty: completed students live under the Completed lifecycle chip.
 
 **The Balance box** (`BalanceBox`) is the first thing on the record's **Enrollments** tab (moved from the Details tab in fix/balance-placement, see below), for any student with money history (`balance.hasMoneyHistory`: any payment or write-off), for owner/admin/staff. Its headline comes from `student.balance = { owed, credit, unknown, hasMoneyHistory }`, which the server computes with the one balance calculation. Actions:
-- **Record payment** (owner/admin/staff);
+- **Take a payment** (owner/admin/staff);
 - **Refund credit** (owner/admin, when `credit > 0`);
 - **Write off** (owner/admin, when the server's `writeOffAvailable` is true, i.e. Dropped or Completed, and `owed > 0`);
 - **History** (the payment history modal).
@@ -2946,7 +2946,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
     - **Method and date are always asked, and never filled in.** An instructor's fee takes the four methods above, the school's the six of Record Payment (`cash`, `check`, `credit`, `zelle`, `venmo`, `paypal`). None, an unknown one, a missing date, one that doesn't exist or one after the school's today: 400 with a plain sentence. Before, a school fee was always saved as cash.
     - Each id must be an unpaid fee of this student in this school. If one isn't any more, or never was: 409, "This fee isn't unpaid any more. Nothing was saved. Look at the fees again."
     - **Without `fees`** (a page that was open before the update) it still works when everything is owed to one instructor. With a school fee or two instructors: 409, "Reload the page and try again."
-    - `POST /fee-flags/:id/record-payment` asks for the same `method` and `paidOn`. The app no longer calls it: "Record payment" in the full record opens the same window for that one fee.
+    - `POST /fee-flags/:id/record-payment` asks for the same `method` and `paidOn`. The app no longer calls it: "Take a payment" in the full record opens the same window for that one fee.
     - The payment goes to the program the fee came from (`fee_flags.enrollment_id`), so it also works for a student who was dropped, archived or only takes driver education. It counts in no balance (§67).
   - **Undo** (`POST /fee-flags/:id/undo-paid-to-instructor`, owner/admin only) → back to `outstanding`, the three columns cleared.
   - Mark, office mark and undo are each written to `audit_log` (old → new, who, when) in the same transaction.
@@ -3002,7 +3002,7 @@ The five roles, each enforced per route (`requireRole` / `allowRoles` on the rou
 
 **Office screens follow the API:**
 
-- Settings: General, Features and Branding are read-only for a non-owner, with "Only the school's owner can change these settings."; Scheduling and Notifications are unchanged.
+- Settings: General, Features and Branding are read-only for a non-owner, with "Only the school's owner can change these settings."; Scheduling is unchanged.
 - Team: an admin gets no actions on owner/admin rows, no Change role, and no Admin in the invite list.
 - Staff:
   - no Revenue from lessons, Treasury or Settings links;
@@ -3148,7 +3148,7 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
 **The existing certificate paths keep stock in step** (`certificateStockHooks.ts`, called from `certificateService` on the certificate's own transaction):
 
 - **Issue** (worklist record, DE issue, complete-and-issue, approval, reissue):
-  - If a batch covers the serial, the form must be `in_office` or `with_instructor` and of the certificate's own form type. Lost, issued before BDP, already used: 409. Wrong form: 400.
+  - If a batch covers the serial, the form must be `in_office` or `with_instructor` and of the certificate's own form type. Lost, issued before this app, already used: 409. Wrong form: 400.
   - The serial is stored as the stock spells it, and the form becomes `issued`, pointing at the certificate.
 - **Blank void** (`POST /certificates/void`): the same check, then the form becomes `voided` with the reason.
 - **Void of an issued certificate** (`void-issued`): its form becomes `voided` (`issued -> voided`).
@@ -3206,7 +3206,7 @@ The school's stock of blank DMV certificate forms, one row per printed form, fro
 
 **Reconcile and the 45-day flag.**
 
-- `GET /certificate-stock` returns, per batch, counts by state, with `addsUp` (received = in office + with instructors + issued + issued before BDP + voided + lost). It also lists who holds which forms.
+- `GET /certificate-stock` returns, per batch, counts by state, with `addsUp` (received = in office + with instructors + issued + issued before this app + voided + lost). It also lists who holds which forms.
 - `daysHeld` = the school's today minus the school day it was handed out, both resolved in SQL in the tenant's time zone.
 - "Over 45 days" means 46 or more (`HELD_TOO_LONG_DAYS`). It shows on the Stock page and under "Needs you" on Home (office and viewer, §104), via `GET /certificate-stock/held-too-long`.
 
@@ -3238,11 +3238,11 @@ Only DL 400D forms are ever handed out (400 for B/C; also a CHECK). DL 400B/C st
 
 - **Certificates page tabs**: Log (the existing worklists and log, the default), Stock, Record from worksheet.
 - **Stock**: totals, a held-too-long banner, "With instructors" (days held, flagged over 45, Return to office), batches (each reconciled, with "Adds up", DL 803 and Serials with a status filter), and the dialogs:
-  - Receive forms: count shown before saving; option "Some of these were already issued on paper (before BDP)";
+  - Receive forms: count shown before saving; option "Some of these were already issued on paper (before this app)";
   - Hand out: the next N suggested;
   - Return;
   - Lost or stolen: owner, final, DMV reminder.
-- **Record from worksheet**: instructor picker, held forms with Issued / Voided / Still with instructor, student search (active students only), DOB and permit details from the record (blank = input, filled = value + Edit, saved on the student) with the tick, errors shown on the form they belong to, the hours warning, "Enter another serial", and a disabled "Worksheet scan · coming soon" box (no upload code).
+- **Record from worksheet**: instructor picker, held forms with Issued / Voided / Still with instructor, student search (active students only), DOB and permit details from the record (blank = input, filled = value + Edit, saved on the student) with the tick, errors shown on the form they belong to, the hours warning, and "Enter another serial".
 - **DL 803**: `/certificate-stock/batches/:id/dl803`, a bare print page with a CSV button.
 - **Viewer**: "Certificate stock" sidebar item (`/certificate-stock`), read-only, no student data.
 - **Instructor**: "Certificates" (`/my/certificates`), read-only, from `GET /certificate-stock/mine` alone.
@@ -4997,7 +4997,7 @@ Tests: TESTING.md §2.156.
 
 **Before:** only the edit panels of a student (§112) asked "Leave without saving?". In the older forms the phone's Back left the whole page, and what was typed was gone.
 
-**Now** the same is true for: Book and Reschedule a lesson, a vehicle, an instructor, the full student form and Add a student, Take a payment, and a guardian. A new form gets it with `useFormDialog`.
+**Now** the same is true for: Book and Reschedule a lesson, a vehicle, an instructor, the full student form and Add a student, Take a payment, a guardian, and the tabs of Settings (`useAskBeforeLeavingPage`). A new form gets it with `useFormDialog`.
 
 ### The pieces
 
@@ -5006,6 +5006,7 @@ Tests: TESTING.md §2.156.
 | `hooks/useFormDialog.tsx` | For a form: a real dialog with a name and the focus inside, Escape, Back, and the browser's warning before a reload. Returns `dialog` (goes around the form), `close` (for every button that closes) and `leaveFor` (for a button that goes on to something else). |
 | `useFormPart` (same file) | A part of a form that keeps what is typed to itself, or a dialog over the form, tells the form whether something is unsaved. Outside a form it does nothing. |
 | `hooks/useLeaving.tsx`, `common/Ask.tsx` | The question. Moved here from the student's panels, which use the same ones. Since §133 it is a window with a place of its own in the history. |
+| `hooks/useAskBeforeLeavingPage.tsx` | The same question for a form that is a page and not a window: the tabs of Settings. It asks for another tab, a link of the app and Back; the browser asks before a reload. A button that leaves by itself (Sign out) doesn't ask. |
 | `hooks/useBackCloses.ts` | The places in the browser's history. |
 | `utils/formChanges.ts` | Compares a form with what it opened with. |
 
@@ -6122,6 +6123,11 @@ All in `frontend/src/components/common/`, unless the table says so.
 | Every button | `Button` | 44px, text 15px; `sm` takes less width, not less height | `Button.tsx` |
 | A state in a word | `StatusLabel` | round, text 14px | `StatusLabel.tsx` |
 | The title of a page | `PageHeader` | §103 | `PageHeader.tsx` |
+| Back, beside the title | `BackButton`, in `back` of `PageHeader` | round, 44px | `BackButton.tsx` |
+| Edit and delete of a row or a card | `EditDeleteMenu` (a `DotsMenu`), and `Ask` with the name in it before a delete | 44px | `EditDeleteMenu.tsx` |
+| Something to turn on or off | `OnOffSwitch` | 44px to press | `OnOffSwitch.tsx` |
+| Sign-in, sign-up, invite, setup | `AuthPageShell` with `GlassInput` and `GlassSelect`: as high and as round as `WINDOW_FIELD`, with a label that moves up, or stands above the field (`labelAbove`) when it is too long for that | 48px, text 16px | `GlassInput.tsx`, `GlassSelect.tsx` |
+| The app's own name | `AppName`. It is in one place, `config/appName.ts`, and empty for now: then nothing is drawn | text 14px | `AppName.tsx` |
 | A card | the class `page-card` | §103 | `index.css` |
 | A window | `GlassWindow`, `Ask` | §133 | `GlassWindow.tsx` |
 
@@ -6133,13 +6139,15 @@ All in `frontend/src/components/common/`, unless the table says so.
 - **The chosen filter** is the person's soft color with its readable shade (§99), at least 4.5:1 in light and dark for every color. Before, "Active" was white on green at 3.3:1.
 - **A status is never a color alone.** `tone` says the color (`success`, `warning`, `danger`, `info`, `terracotta`, `gold`, `accent`, `neutral`), the word is always there. "Independent Contractor" is terracotta.
 - **A button that is only an icon** has an `aria-label` and `!w-11 !px-0`.
+- **Words people read** don't say "BDP". Names in records and code keep it: `issued_before_bdp`, `bdp.certificate.v1` and `v2`, `bdp.completion.v2`, the `BDP-` receipt codes. `recordNamesStay.test.ts` pins them, because fingerprints are made from them.
+- **The browser's console** gets no details of people: an error goes through `utils/logProblem.ts` (message, status, code), and `console.log` is not used (`browserConsole.test.ts`).
 - **A wide table** scrolls in its own box (`overflow-x-auto`), never the page.
 
 ### The test and its list
 
-`onlySharedPieces.test.ts` reads every `.tsx` and looks for five things: text under 14px, square buttons and fields, capitals, a tab look of its own, and a button by hand that is not one of the pieces. What is still there is in `STILL_THERE`, with a reason and a number. The number may only go down. For a later job: sign-in, sign-up, invite and setup; the quick choices in Settings; edit and delete on Instructors and Vehicles; "← Back". To stay: calendars, the bottom bar, switches that turn something on, printed pages, the line of the test environment.
+`onlySharedPieces.test.ts` reads every `.tsx` and looks for five things: text under 14px, square buttons and fields, capitals, a tab look of its own, and a button by hand that is not one of the pieces. What is still there is in `STILL_THERE`, with a reason and a number. The number may only go down. Nothing on it waits for a later job since part B (feat/shared-pieces-b). To stay: calendars, the bottom bar, switches that turn something on, printed pages, the line of the test environment.
 
-Pictures, before and after: [phone](screenshots/shared-pieces-phone.webp), laptop ([1](screenshots/shared-pieces-laptop-1.webp), [2](screenshots/shared-pieces-laptop-2.webp)), [dark](screenshots/shared-pieces-dark.webp).
+Pictures, before and after: part B on a [phone](screenshots/shared-pieces-b-phone.webp) and a [laptop](screenshots/shared-pieces-b-laptop.webp); part A: [phone](screenshots/shared-pieces-phone.webp), laptop ([1](screenshots/shared-pieces-laptop-1.webp), [2](screenshots/shared-pieces-laptop-2.webp)), [dark](screenshots/shared-pieces-dark.webp).
 
 Tests: TESTING.md §2.181.
 

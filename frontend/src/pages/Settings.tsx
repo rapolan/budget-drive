@@ -11,7 +11,7 @@ import { isBsvOn } from '@/utils/bsv';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSavedForm } from '@/hooks/useSavedForm';
 import { tenantsApi, schedulingApi } from '@/api';
-import { Settings as SettingsIcon, Calendar } from 'lucide-react';
+import { Calendar, Check, Settings as SettingsIcon, X } from 'lucide-react';
 import { TeamSettings } from './TeamSettings';
 import { NumberInput } from '@/components/common/NumberInput';
 import { formatHours } from '@/utils/formatHours';
@@ -21,6 +21,8 @@ import { DEFAULT_SCHOOL_COLOR, isHexColor } from '@/utils/accentColor';
 import { accentVars } from '@/utils/applyAccent';
 import { getMyLook } from '@/utils/myLook';
 import { COLOR_PRESETS } from '@/utils/colorPresets';
+import { pillLook } from '@/components/common/pieceLook';
+import { useAskBeforeLeavingPage } from '@/hooks/useAskBeforeLeavingPage';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { StatusLabel } from '@/components/common/StatusLabel';
 import { Tabs, type TabItem } from '@/components/common/Tabs';
@@ -140,7 +142,36 @@ const FloorSummary: React.FC<{ problems: Record<string, string> }> = ({ problems
   ) : null;
 };
 
-type SettingsTab = 'general' | 'team' | 'features' | 'scheduling' | 'branding' | 'notifications';
+/** Whether the open tab has something typed that isn't saved, or a save on its way. */
+interface Typed { dirty: boolean; saving: boolean }
+const NOTHING_TYPED: Typed = { dirty: false, saving: false };
+interface TellsWhatIsTyped { tell: (typed: Typed) => void }
+const useTell = (tell: TellsWhatIsTyped['tell'], dirty: boolean, saving: boolean) => {
+  React.useEffect(() => tell({ dirty, saving }), [tell, dirty, saving]);
+  React.useEffect(() => () => tell(NOTHING_TYPED), [tell]);
+};
+
+/** A few usual values beside or under a field: pressing one fills in the field. */
+function QuickChoices<T extends string | number>({ values, label = String, chosen, onChoose, labelledBy, className = '' }: {
+  values: readonly T[];
+  label?: (value: T) => string;
+  chosen: T;
+  onChoose: (value: T) => void;
+  labelledBy?: string;
+  className?: string;
+}) {
+  return (
+    <div role={labelledBy && 'group'} aria-labelledby={labelledBy} className={`flex flex-wrap gap-2 ${className}`}>
+      {values.map(value => (
+        <button key={value} type="button" aria-pressed={chosen === value} onClick={() => onChoose(value)} className={pillLook(chosen === value)}>
+          {label(value)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type SettingsTab = 'general' | 'team' | 'features' | 'scheduling' | 'branding';
 
 const TABS: readonly TabItem<SettingsTab>[] = [
   { value: 'general', label: 'General' },
@@ -148,7 +179,6 @@ const TABS: readonly TabItem<SettingsTab>[] = [
   { value: 'scheduling', label: 'Scheduling' },
   { value: 'features', label: 'Features' },
   { value: 'branding', label: 'Branding' },
-  { value: 'notifications', label: 'Notifications' },
 ];
 
 /**
@@ -175,22 +205,24 @@ export const SettingsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('scheduling');
   const { user } = useAuth();
   const isOwner = user?.role === 'owner';
-
+  // What the open tab says of its form. Only one is open at a time.
+  const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
+  const { leaveFor, guard } = useAskBeforeLeavingPage(typed);
 
   return (
     <div className="space-y-6">
+      {guard}
       {/* Header */}
       <PageHeader title="Settings" subtitle="Manage your school's configuration and preferences" />
 
-      <Tabs name="settings" items={TABS} activeValue={activeTab} onChange={setActiveTab} aria-label="Settings" />
+      <Tabs name="settings" items={TABS} activeValue={activeTab} onChange={(tab) => tab !== activeTab && leaveFor(() => setActiveTab(tab))} aria-label="Settings" />
 
       <div {...tabPanel('settings', activeTab)} className="page-card p-6">
-        {activeTab === 'general' && <OwnerOnly isOwner={isOwner}><GeneralSettings /></OwnerOnly>}
+        {activeTab === 'general' && <OwnerOnly isOwner={isOwner}><GeneralSettings tell={setTyped} /></OwnerOnly>}
         {activeTab === 'team' && <TeamSettings />}
-        {activeTab === 'scheduling' && <SchedulingSettings />}
+        {activeTab === 'scheduling' && <SchedulingSettings tell={setTyped} />}
         {activeTab === 'features' && <OwnerOnly isOwner={isOwner}><FeaturesSettings /></OwnerOnly>}
-        {activeTab === 'branding' && <OwnerOnly isOwner={isOwner}><BrandingSettings /></OwnerOnly>}
-        {activeTab === 'notifications' && <NotificationsSettings />}
+        {activeTab === 'branding' && <OwnerOnly isOwner={isOwner}><BrandingSettings tell={setTyped} /></OwnerOnly>}
       </div>
     </div>
   );
@@ -200,14 +232,14 @@ export const SettingsPage: React.FC = () => {
  * General Settings Tab
  * Full school info: name, tagline, address, contact, default hours
  */
-const GeneralSettings: React.FC = () => {
+const GeneralSettings: React.FC<TellsWhatIsTyped> = ({ tell }) => {
   const { settings, refreshSettings, loading } = useTenant();
   const [message, setMessage] = useState<SaveMessage>(null);
 
   // Fallbacks below match what the SERVER does when no value is saved
   // (fix/118-followups, ARCHITECTURE section 92): no fee, no late window and no
   // DE discount. The screen must never show a fee that won't be charged.
-  const { form, setForm, follow, sent } = useSavedForm({
+  const { form, setForm, follow, sent, dirty } = useSavedForm({
     businessName:        settings?.businessName        || '',
     businessTagline:     settings?.businessTagline     || '',
     licenseNumber:       (settings as any)?.license_number || settings?.licenseNumber || '',
@@ -321,6 +353,8 @@ const GeneralSettings: React.FC = () => {
     },
   });
 
+  useTell(tell, dirty, saveMutation.isPending);
+
   // After a refused Save, the floor messages follow the boxes live (§87).
   const [checkFloors, setCheckFloors] = useState(false);
   const floorProblems = checkFloors ? numberFloorProblems(form, GENERAL_NUMBER_FLOORS) : {};
@@ -358,10 +392,11 @@ const GeneralSettings: React.FC = () => {
       </div>
 
       {message && (
-        <div className={`rounded-md p-4 text-sm font-medium ${
+        <div className={`flex items-center gap-2 rounded-md p-4 text-sm font-medium ${
           message.type === 'success' ? 'bg-status-success-bg text-status-success-text border border-status-success-border' : 'bg-status-danger-bg text-status-danger-text border border-status-danger-border'
         }`}>
-          {message.type === 'success' ? '✓ ' : '✗ '}{message.text}
+          {message.type === 'success' ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> : <X className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          {message.text}
         </div>
       )}
 
@@ -567,7 +602,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-default-hours-required" className={WINDOW_LABEL}>Default Hours Required per Student</label>
           <p className="text-sm text-tx-muted mb-3">Applies to new enrollments. California requires 6 hours for students under 18.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <NumberInput
               id="settings-default-hours-required"
               aria-invalid={!!floorProblems.defaultHoursRequired}
@@ -578,30 +613,18 @@ const GeneralSettings: React.FC = () => {
               className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">hours</span>
-            <div className="flex gap-2">
-              {[6, 8, 10, 12].map(h => (
-                <button
-                  key={h}
-                  type="button"
-                  aria-pressed={form.defaultHoursRequired === h}
-                  onClick={() => setForm(f => ({ ...f, defaultHoursRequired: h }))}
-                  className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                    form.defaultHoursRequired === h
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                  }`}
-                >
-                  {h}h{h === 6 ? ' ⭐' : ''}
-                </button>
-              ))}
-            </div>
+            <QuickChoices
+              values={[6, 8, 10, 12]} label={h => `${h}h`}
+              chosen={form.defaultHoursRequired}
+              onChoose={defaultHoursRequired => setForm(f => ({ ...f, defaultHoursRequired }))}
+            />
           </div>
           <FloorError message={floorProblems.defaultHoursRequired} />
         </div>
         <div>
           <label htmlFor="settings-default-de-hours-required" className={WINDOW_LABEL}>Default Hours Required per Driver Education Enrollment</label>
-          <p className="text-sm text-tx-muted mb-3">Applies to new driver_education enrollments. California requires 30 hours of classroom instruction.</p>
-          <div className="flex items-center gap-3">
+          <p className="text-sm text-tx-muted mb-3">Applies to new driver education enrollments. California requires 30 hours of classroom instruction.</p>
+          <div className="flex flex-wrap items-center gap-3">
             <NumberInput
               id="settings-default-de-hours-required"
               aria-invalid={!!floorProblems.defaultDeHoursRequired}
@@ -618,7 +641,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-default-de-classroom-cost" className={WINDOW_LABEL}>Default Classroom Driver Education Cost</label>
           <p className="text-sm text-tx-muted mb-3">Prefills the course fee when enrolling a new classroom driver education student - one flat fee at enrollment, not per class day. Still editable per enrollment.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-default-de-classroom-cost"
@@ -635,7 +658,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-default-de-online-cost" className={WINDOW_LABEL}>Default Online Driver Education Cost</label>
           <p className="text-sm text-tx-muted mb-3">Prefills the course fee when enrolling a new online driver education student. Still editable per enrollment.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-default-de-online-cost"
@@ -652,7 +675,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-archive-inactivity-grace-days" className={WINDOW_LABEL}>Archive Inactivity Grace Period</label>
           <p className="text-sm text-tx-muted mb-3">A completed Behind-the-Wheel student with no learner's permit on file becomes archive-eligible after this many days of no lesson activity.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <NumberInput
               id="settings-archive-inactivity-grace-days"
               aria-invalid={!!floorProblems.archiveInactivityGraceDays}
@@ -669,7 +692,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-standard-lesson-length" className={WINDOW_LABEL}>Standard Lesson Length</label>
           <p className="text-sm text-tx-muted mb-3">Used to show a minor's required hours as an equivalent lesson count in the Students list.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <NumberInput
               id="settings-standard-lesson-length"
               aria-invalid={!!floorProblems.standardLessonLengthMinutes}
@@ -680,30 +703,18 @@ const GeneralSettings: React.FC = () => {
               className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">minutes</span>
-            <div className="flex gap-2">
-              {[60, 90, 120, 180].map(m => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={form.standardLessonLengthMinutes === m}
-                  onClick={() => setForm(f => ({ ...f, standardLessonLengthMinutes: m }))}
-                  className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                    form.standardLessonLengthMinutes === m
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                  }`}
-                >
-                  {m}m{m === 120 ? ' ⭐' : ''}
-                </button>
-              ))}
-            </div>
+            <QuickChoices
+              values={[60, 90, 120, 180]} label={m => `${m}m`}
+              chosen={form.standardLessonLengthMinutes}
+              onChoose={standardLessonLengthMinutes => setForm(f => ({ ...f, standardLessonLengthMinutes }))}
+            />
           </div>
           <FloorError message={floorProblems.standardLessonLengthMinutes} />
         </div>
         <div>
           <label htmlFor="settings-default-lesson-cost" className={WINDOW_LABEL}>Default Lesson Cost</label>
           <p className="text-sm text-tx-muted mb-3">Prefills the cost field when booking a new lesson - still editable per lesson.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-default-lesson-cost"
@@ -714,30 +725,18 @@ const GeneralSettings: React.FC = () => {
               min="0" step="0.01"
               className={`${WINDOW_FIELD} !w-24`}
             />
-            <div className="flex gap-2">
-              {[75, 100, 150, 200].map(c => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={form.defaultLessonCost === c}
-                  onClick={() => setForm(f => ({ ...f, defaultLessonCost: c }))}
-                  className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                    form.defaultLessonCost === c
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                  }`}
-                >
-                  ${c}{c === 150 ? ' ⭐' : ''}
-                </button>
-              ))}
-            </div>
+            <QuickChoices
+              values={[75, 100, 150, 200]} label={c => `$${c}`}
+              chosen={form.defaultLessonCost}
+              onChoose={defaultLessonCost => setForm(f => ({ ...f, defaultLessonCost }))}
+            />
           </div>
           <FloorError message={floorProblems.defaultLessonCost} />
         </div>
         <div>
           <label htmlFor="settings-max-lessons-per-student-per-day" className={WINDOW_LABEL}>Max Lessons per Student per Day</label>
           <p className="text-sm text-tx-muted mb-3">Limits how many lessons a single student can have booked on the same day. Applies to new bookings, edits, and reschedules.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <NumberInput
               id="settings-max-lessons-per-student-per-day"
               aria-invalid={!!floorProblems.maxLessonsPerStudentPerDay}
@@ -748,23 +747,11 @@ const GeneralSettings: React.FC = () => {
               className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">lesson{form.maxLessonsPerStudentPerDay === 1 ? '' : 's'}</span>
-            <div className="flex gap-2">
-              {[1, 2, 3].map(n => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={form.maxLessonsPerStudentPerDay === n}
-                  onClick={() => setForm(f => ({ ...f, maxLessonsPerStudentPerDay: n }))}
-                  className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                    form.maxLessonsPerStudentPerDay === n
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                  }`}
-                >
-                  {n}{n === 1 ? ' ⭐' : ''}
-                </button>
-              ))}
-            </div>
+            <QuickChoices
+              values={[1, 2, 3]}
+              chosen={form.maxLessonsPerStudentPerDay}
+              onChoose={maxLessonsPerStudentPerDay => setForm(f => ({ ...f, maxLessonsPerStudentPerDay }))}
+            />
           </div>
           <FloorError message={floorProblems.maxLessonsPerStudentPerDay} />
         </div>
@@ -789,7 +776,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-de-discount-amount" className={WINDOW_LABEL}>Driver Education Discount</label>
           <p className="text-sm text-tx-muted mb-3">Automatically subtracted from each behind-the-wheel lesson's cost for a student who completed this school's own (internal) driver education.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-de-discount-amount"
@@ -808,33 +795,23 @@ const GeneralSettings: React.FC = () => {
       <div className="border border-edge rounded-lg p-6 space-y-4">
         <h3 className="text-sm font-semibold text-tx-secondary">Lesson Review &amp; Cancellation Policy</h3>
         <div>
-          <span id="settings-lesson-completion-mode-label" className="block text-sm font-medium text-tx-secondary mb-1">Lesson Completion Mode</span>
+          <span id="settings-lesson-completion-mode-label" className={WINDOW_LABEL}>Lesson Completion Mode</span>
           <p className="text-sm text-tx-muted mb-3">
             Manual: staff review and mark the outcome of each past lesson from the Review Queue. Auto: reserved for a future automated job
             &mdash; selecting it only saves the setting, nothing acts on it yet.
           </p>
-          <div role="group" aria-labelledby="settings-lesson-completion-mode-label" className="flex gap-2">
-            {(['manual', 'auto'] as const).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={form.lessonCompletionMode === mode}
-                onClick={() => setForm(f => ({ ...f, lessonCompletionMode: mode }))}
-                className={`px-3 py-1 text-xs rounded-full border transition-colors capitalize ${
-                  form.lessonCompletionMode === mode
-                    ? 'bg-accent-soft text-primary border-primary'
-                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                }`}
-              >
-                {mode}{mode === 'manual' ? ' ⭐' : ''}
-              </button>
-            ))}
-          </div>
+          <QuickChoices
+            labelledBy="settings-lesson-completion-mode-label"
+            values={['manual', 'auto'] as const}
+            label={word => word[0].toUpperCase() + word.slice(1)}
+            chosen={form.lessonCompletionMode}
+            onChoose={lessonCompletionMode => setForm(f => ({ ...f, lessonCompletionMode }))}
+          />
         </div>
         <div>
           <label htmlFor="settings-cancellation-fee-amount" className={WINDOW_LABEL}>Cancellation / No-Show Fee</label>
           <p className="text-sm text-tx-muted mb-3">Flagged on the student's record for a no-show or a cancellation inside the window below &mdash; never charged automatically or billed. $0 = no fee: no-shows and late cancellations flag nothing.</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-tx-secondary">$</span>
             <NumberInput
               id="settings-cancellation-fee-amount"
@@ -845,23 +822,11 @@ const GeneralSettings: React.FC = () => {
               min="0" step="0.01"
               className={`${WINDOW_FIELD} !w-24`}
             />
-            <div className="flex gap-2">
-              {[25, 50, 75, 100].map(c => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={form.cancellationFeeAmount === c}
-                  onClick={() => setForm(f => ({ ...f, cancellationFeeAmount: c }))}
-                  className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                    form.cancellationFeeAmount === c
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                  }`}
-                >
-                  ${c}{c === 50 ? ' ⭐' : ''}
-                </button>
-              ))}
-            </div>
+            <QuickChoices
+              values={[25, 50, 75, 100]} label={c => `$${c}`}
+              chosen={form.cancellationFeeAmount}
+              onChoose={cancellationFeeAmount => setForm(f => ({ ...f, cancellationFeeAmount }))}
+            />
           </div>
           {form.cancellationFeeAmount === 0 && (
             <p className="mt-2 text-sm text-tx-muted">No fee is saved: no-shows and late cancellations flag nothing. Enter an amount and Save to turn the fee on.</p>
@@ -871,7 +836,7 @@ const GeneralSettings: React.FC = () => {
         <div>
           <label htmlFor="settings-cancellation-fee-window-hours" className={WINDOW_LABEL}>Late Cancellation Window</label>
           <p className="text-sm text-tx-muted mb-3">Cancelling within this many hours of the lesson's start flags the fee above. Cancelling earlier flags nothing. 0 hours = no late-cancellation fee (a no-show is still flagged unless the fee is $0).</p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <NumberInput
               id="settings-cancellation-fee-window-hours"
               aria-invalid={!!floorProblems.cancellationFeeWindowHours}
@@ -882,50 +847,28 @@ const GeneralSettings: React.FC = () => {
               className={`${WINDOW_FIELD} !w-24`}
             />
             <span className="text-sm text-tx-secondary">hours</span>
-            <div className="flex gap-2">
-              {[12, 24, 48].map(h => (
-                <button
-                  key={h}
-                  type="button"
-                  aria-pressed={form.cancellationFeeWindowHours === h}
-                  onClick={() => setForm(f => ({ ...f, cancellationFeeWindowHours: h }))}
-                  className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-                    form.cancellationFeeWindowHours === h
-                      ? 'bg-accent-soft text-primary border-primary'
-                      : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                  }`}
-                >
-                  {h}h{h === 24 ? ' ⭐' : ''}
-                </button>
-              ))}
-            </div>
+            <QuickChoices
+              values={[12, 24, 48]} label={h => `${h}h`}
+              chosen={form.cancellationFeeWindowHours}
+              onChoose={cancellationFeeWindowHours => setForm(f => ({ ...f, cancellationFeeWindowHours }))}
+            />
           </div>
           <FloorError message={floorProblems.cancellationFeeWindowHours} />
         </div>
         <div>
-          <span id="settings-cancellation-fee-payee-label" className="block text-sm font-medium text-tx-secondary mb-1">Who Collects the Fee</span>
+          <span id="settings-cancellation-fee-payee-label" className={WINDOW_LABEL}>Who Collects the Fee</span>
           <p className="text-sm text-tx-muted mb-3">
             <span className="block">Instructor: The instructor whose lesson was missed keeps the fee. It is never counted as the school&apos;s money. Whoever teaches the student next is asked to collect it.</span>
             <span className="block">School: The school keeps the fee and records it as a payment.</span>
             <span className="block">Applies to new fees.</span>
           </p>
-          <div role="group" aria-labelledby="settings-cancellation-fee-payee-label" className="flex gap-2">
-            {(['instructor', 'school'] as const).map(payee => (
-              <button
-                key={payee}
-                type="button"
-                aria-pressed={form.cancellationFeePayee === payee}
-                onClick={() => setForm(f => ({ ...f, cancellationFeePayee: payee }))}
-                className={`px-3 py-1 text-xs rounded-full border transition-colors capitalize ${
-                  form.cancellationFeePayee === payee
-                    ? 'bg-accent-soft text-primary border-primary'
-                    : 'bg-surface text-tx-secondary border-edge-strong hover:border-primary'
-                }`}
-              >
-                {payee}{payee === 'instructor' ? ' ⭐' : ''}
-              </button>
-            ))}
-          </div>
+          <QuickChoices
+            labelledBy="settings-cancellation-fee-payee-label"
+            values={['instructor', 'school'] as const}
+            label={word => word[0].toUpperCase() + word.slice(1)}
+            chosen={form.cancellationFeePayee}
+            onChoose={cancellationFeePayee => setForm(f => ({ ...f, cancellationFeePayee }))}
+          />
         </div>
       </div>
 
@@ -943,19 +886,21 @@ const GeneralSettings: React.FC = () => {
   );
 };
 
+/** The database defaults. Never shown before the saved values are in (section 91). */
+const SCHEDULING_DEFAULTS = { defaultLessonDuration: 120, bufferTimeBetweenLessons: 15, defaultMaxStudentsPerDay: 3 };
+
 /**
  * Scheduling Settings Tab
  */
-const SchedulingSettings: React.FC = () => {
+const SchedulingSettings: React.FC<TellsWhatIsTyped> = ({ tell }) => {
   const queryClient = useQueryClient();
   const [message, setMessage] = useState<SaveMessage>(null);
 
-  // Form state
-  // The database defaults (buffer 15, max students 3); never shown before
-  // the saved values are in (section 91: no 30-minute flash while loading).
-  const [defaultLessonDuration, setDefaultLessonDuration] = useState(120);
-  const [bufferTimeBetweenLessons, setBufferTimeBetweenLessons] = useState(15);
-  const [defaultMaxStudentsPerDay, setDefaultMaxStudentsPerDay] = useState(3);
+  const { form, setForm, follow, sent, dirty } = useSavedForm(SCHEDULING_DEFAULTS);
+  const { defaultLessonDuration, bufferTimeBetweenLessons, defaultMaxStudentsPerDay } = form;
+  const setDefaultLessonDuration = (value: number) => setForm(f => ({ ...f, defaultLessonDuration: value }));
+  const setBufferTimeBetweenLessons = (value: number) => setForm(f => ({ ...f, bufferTimeBetweenLessons: value }));
+  const setDefaultMaxStudentsPerDay = (value: number) => setForm(f => ({ ...f, defaultMaxStudentsPerDay: value }));
   const [seeded, setSeeded] = useState(false);
 
   const { data: settingsData, isLoading: loading, isError: loadFailed } = useQuery({
@@ -969,20 +914,18 @@ const SchedulingSettings: React.FC = () => {
   React.useEffect(() => {
     if (!settingsData) return;
     // `??`, not `||`: a saved 0 buffer ("None") must load as 0, not 15 (§87).
-    setDefaultLessonDuration(settingsData.defaultLessonDuration ?? 120);
-    setBufferTimeBetweenLessons(settingsData.bufferTimeBetweenLessons ?? 15);
-    setDefaultMaxStudentsPerDay(settingsData.defaultMaxStudentsPerDay ?? 3);
+    follow({
+      defaultLessonDuration: settingsData.defaultLessonDuration ?? SCHEDULING_DEFAULTS.defaultLessonDuration,
+      bufferTimeBetweenLessons: settingsData.bufferTimeBetweenLessons ?? SCHEDULING_DEFAULTS.bufferTimeBetweenLessons,
+      defaultMaxStudentsPerDay: settingsData.defaultMaxStudentsPerDay ?? SCHEDULING_DEFAULTS.defaultMaxStudentsPerDay,
+    });
     setSeeded(true);
-  }, [settingsData]);
+  }, [settingsData, follow]);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      schedulingApi.updateSchedulingSettings({
-        defaultLessonDuration,
-        bufferTimeBetweenLessons,
-        defaultMaxStudentsPerDay,
-      }),
-    onSuccess: () => {
+    mutationFn: (toSave: typeof form) => schedulingApi.updateSchedulingSettings(toSave),
+    onSuccess: (_saved, toSave) => {
+      sent(toSave);
       queryClient.invalidateQueries({ queryKey: ['scheduling-settings'] });
       setMessage({ type: 'success', text: 'Scheduling settings saved successfully!' });
       setTimeout(() => setMessage(null), 3000);
@@ -992,19 +935,20 @@ const SchedulingSettings: React.FC = () => {
     },
   });
 
+  useTell(tell, seeded && dirty, saveMutation.isPending);
+
   // Same check as General (§87): 0 buffer saves; 0 duration or 0 students is
   // refused with a message, live once a Save has been refused.
   const [checkFloors, setCheckFloors] = useState(false);
-  const schedulingValues = { defaultLessonDuration, bufferTimeBetweenLessons, defaultMaxStudentsPerDay };
-  const floorProblems = checkFloors ? numberFloorProblems(schedulingValues, SCHEDULING_NUMBER_FLOORS) : {};
+  const floorProblems = checkFloors ? numberFloorProblems(form, SCHEDULING_NUMBER_FLOORS) : {};
 
   const handleSave = () => {
     setMessage(null);
-    if (Object.keys(numberFloorProblems(schedulingValues, SCHEDULING_NUMBER_FLOORS)).length > 0) {
+    if (Object.keys(numberFloorProblems(form, SCHEDULING_NUMBER_FLOORS)).length > 0) {
       setCheckFloors(true);
       return;
     }
-    saveMutation.mutate();
+    saveMutation.mutate(form);
   };
 
   // The example schedule: a whole number of lessons, 0 to 10 (the box's own
@@ -1075,7 +1019,7 @@ const SchedulingSettings: React.FC = () => {
           <p className="text-sm text-tx-muted mb-4">
             How long is a standard lesson? This will be the default when booking new lessons.
           </p>
-          <div className="flex items-center space-x-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <NumberInput
               id="lesson-duration"
               aria-invalid={!!floorProblems.defaultLessonDuration}
@@ -1094,36 +1038,13 @@ const SchedulingSettings: React.FC = () => {
             </span>
           </div>
           <FloorError message={floorProblems.defaultLessonDuration} />
-          <div className="mt-3 flex space-x-2">
-            <button
-              type="button"
-              onClick={() => setDefaultLessonDuration(60)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 60 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              1 hr
-            </button>
-            <button
-              type="button"
-              onClick={() => setDefaultLessonDuration(90)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 90 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              1.5 hrs
-            </button>
-            <button
-              type="button"
-              onClick={() => setDefaultLessonDuration(120)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 120 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              2 hrs ⭐
-            </button>
-            <button
-              type="button"
-              onClick={() => setDefaultLessonDuration(180)}
-              className={`px-3 py-1 text-xs rounded ${defaultLessonDuration === 180 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              3 hrs
-            </button>
-          </div>
+          <QuickChoices
+            className="mt-3"
+            values={[60, 90, 120, 180]}
+            label={minutes => (minutes === 60 ? '1 hr' : `${minutes / 60} hrs`)}
+            chosen={defaultLessonDuration}
+            onChoose={setDefaultLessonDuration}
+          />
         </div>
 
         {/* Buffer Time */}
@@ -1134,7 +1055,7 @@ const SchedulingSettings: React.FC = () => {
           <p className="text-sm text-tx-muted mb-4">
             Break time between consecutive lessons for instructor preparation and travel.
           </p>
-          <div className="flex items-center space-x-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <NumberInput
               id="buffer-time"
               aria-invalid={!!floorProblems.bufferTimeBetweenLessons}
@@ -1150,36 +1071,13 @@ const SchedulingSettings: React.FC = () => {
             <span className="text-tx-secondary">minutes</span>
           </div>
           <FloorError message={floorProblems.bufferTimeBetweenLessons} />
-          <div className="mt-3 flex space-x-2">
-            <button
-              type="button"
-              onClick={() => setBufferTimeBetweenLessons(0)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 0 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              None
-            </button>
-            <button
-              type="button"
-              onClick={() => setBufferTimeBetweenLessons(15)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 15 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              15 min ⭐
-            </button>
-            <button
-              type="button"
-              onClick={() => setBufferTimeBetweenLessons(30)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 30 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              30 min
-            </button>
-            <button
-              type="button"
-              onClick={() => setBufferTimeBetweenLessons(45)}
-              className={`px-3 py-1 text-xs rounded ${bufferTimeBetweenLessons === 45 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              45 min
-            </button>
-          </div>
+          <QuickChoices
+            className="mt-3"
+            values={[0, 15, 30, 45]}
+            label={minutes => (minutes === 0 ? 'None' : `${minutes} min`)}
+            chosen={bufferTimeBetweenLessons}
+            onChoose={setBufferTimeBetweenLessons}
+          />
         </div>
 
         {/* Max Students Per Day */}
@@ -1190,7 +1088,7 @@ const SchedulingSettings: React.FC = () => {
           <p className="text-sm text-tx-muted mb-4">
             Maximum number of lessons an instructor can teach in one day. Instructors can override this for themselves.
           </p>
-          <div className="flex items-center space-x-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <NumberInput
               id="max-students"
               aria-invalid={!!floorProblems.defaultMaxStudentsPerDay}
@@ -1205,36 +1103,12 @@ const SchedulingSettings: React.FC = () => {
             <span className="text-tx-secondary">students</span>
           </div>
           <FloorError message={floorProblems.defaultMaxStudentsPerDay} />
-          <div className="mt-3 flex space-x-2">
-            <button
-              type="button"
-              onClick={() => setDefaultMaxStudentsPerDay(2)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 2 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              2
-            </button>
-            <button
-              type="button"
-              onClick={() => setDefaultMaxStudentsPerDay(3)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 3 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              3 ⭐
-            </button>
-            <button
-              type="button"
-              onClick={() => setDefaultMaxStudentsPerDay(4)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 4 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              4
-            </button>
-            <button
-              type="button"
-              onClick={() => setDefaultMaxStudentsPerDay(5)}
-              className={`px-3 py-1 text-xs rounded ${defaultMaxStudentsPerDay === 5 ? 'bg-accent-soft text-primary' : 'bg-surface2 text-tx-secondary hover:bg-surface3'}`}
-            >
-              5
-            </button>
-          </div>
+          <QuickChoices
+            className="mt-3"
+            values={[2, 3, 4, 5]}
+            chosen={defaultMaxStudentsPerDay}
+            onChoose={setDefaultMaxStudentsPerDay}
+          />
         </div>
 
         {/* Example Preview */}
@@ -1446,7 +1320,8 @@ const FeaturesSettings: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1 basis-60">
             <h3 className="text-base font-medium text-tx-primary flex items-center gap-2">
-              📅 Calendar Sync
+              <Calendar className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Calendar Sync
               <StatusLabel tone="success">Available</StatusLabel>
             </h3>
             <p className="mt-1 text-sm text-tx-secondary">
@@ -1531,7 +1406,7 @@ const StaffIssueCertificatesSetting: React.FC = () => {
  * Branding Settings Tab
  * Logo URL, primary/secondary/accent color pickers with live preview
  */
-const BrandingSettings: React.FC = () => {
+const BrandingSettings: React.FC<TellsWhatIsTyped> = ({ tell }) => {
   const { settings, refreshSettings } = useTenant();
   const [message, setMessage] = useState<SaveMessage>(null);
 
@@ -1539,7 +1414,7 @@ const BrandingSettings: React.FC = () => {
   // default blue everywhere, so it does here too.
   const savedColor = isHexColor(settings?.primaryColor) ? settings.primaryColor : DEFAULT_SCHOOL_COLOR;
 
-  const { form, setForm, follow, sent } = useSavedForm({
+  const { form, setForm, follow, sent, dirty } = useSavedForm({
     logoUrl:      settings?.logoUrl || '',
     primaryColor: savedColor,
   });
@@ -1576,6 +1451,8 @@ const BrandingSettings: React.FC = () => {
     },
   });
 
+  useTell(tell, dirty, saveMutation.isPending);
+
   const handleSave = () => {
     setMessage(null);
     saveMutation.mutate(form);
@@ -1589,10 +1466,11 @@ const BrandingSettings: React.FC = () => {
       </div>
 
       {message && (
-        <div className={`rounded-md p-4 text-sm font-medium ${
+        <div className={`flex items-center gap-2 rounded-md p-4 text-sm font-medium ${
           message.type === 'success' ? 'bg-status-success-bg text-status-success-text border border-status-success-border' : 'bg-status-danger-bg text-status-danger-text border border-status-danger-border'
         }`}>
-          {message.type === 'success' ? '✓ ' : '✗ '}{message.text}
+          {message.type === 'success' ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> : <X className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          {message.text}
         </div>
       )}
 
@@ -1639,14 +1517,11 @@ const BrandingSettings: React.FC = () => {
               <button
                 key={p.name}
                 type="button"
+                aria-pressed={form.primaryColor === p.color}
                 onClick={() => setForm(f => ({ ...f, primaryColor: p.color }))}
-                className={`flex items-center gap-2 px-3 py-2 border rounded-lg text-sm font-medium transition-colors ${
-                  form.primaryColor === p.color
-                    ? 'border-primary bg-accent-soft text-primary'
-                    : 'border-edge bg-surface text-tx-secondary hover:border-edge-strong'
-                }`}
+                className={`${pillLook(form.primaryColor === p.color)} gap-2`}
               >
-                <span className="w-3 h-3 rounded-full" style={{ background: p.color }} />
+                <span className="h-4 w-4 rounded-full" style={{ background: p.color }} />
                 {p.name}
               </button>
             ))}
@@ -1656,14 +1531,14 @@ const BrandingSettings: React.FC = () => {
         {/* Custom picker */}
         <div className="space-y-2 pt-2">
           <label htmlFor="brand-color-picker" className={WINDOW_LABEL}>Custom</label>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <input
               id="brand-color-picker"
               type="color"
               title="Pick a brand color"
               value={shownColor}
               onChange={set('primaryColor')}
-              className="w-10 h-10 rounded-lg border border-edge-strong cursor-pointer p-0.5"
+              className="h-12 w-12 rounded-2xl border border-edge-strong cursor-pointer p-0.5"
             />
             <input
               type="text"
@@ -1709,26 +1584,6 @@ const BrandingSettings: React.FC = () => {
         >
           {saveMutation.isPending ? 'Saving…' : 'Save Branding'}
         </Button>
-      </div>
-    </div>
-  );
-};
-
-/**
- * Notifications Settings Tab
- */
-const NotificationsSettings: React.FC = () => {
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-tx-primary">Notification Settings</h2>
-        <p className="mt-1 text-sm text-tx-muted">
-          Configure email and SMS notifications
-        </p>
-      </div>
-
-      <div className="text-center text-tx-muted py-12">
-        Coming soon: Email templates, SMS settings, notification preferences, etc.
       </div>
     </div>
   );

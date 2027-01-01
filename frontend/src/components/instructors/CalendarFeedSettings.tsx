@@ -5,6 +5,7 @@ import { calendarFeedApi } from '@/api';
 import { Button } from '@/components/common/Button';
 import { StatusLabel } from '@/components/common/StatusLabel';
 import { WINDOW_FIELD } from '@/components/common/windowLook';
+import { logProblem } from '@/utils/logProblem';
 
 interface CalendarFeedSettingsProps {
   instructorId: string;
@@ -49,7 +50,7 @@ export const CalendarFeedSettings: React.FC<CalendarFeedSettingsProps> = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy:', err);
+      logProblem('Failed to copy:', err);
     }
   };
 

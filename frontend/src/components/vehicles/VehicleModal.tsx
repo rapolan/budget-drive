@@ -124,7 +124,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({ vehicle, onClose, fa
 
   return (
     <GlassWindow
-      title={isEditing ? 'Edit Vehicle' : 'Add New Vehicle'}
+      title={isEditing ? 'Edit Vehicle' : 'Add vehicle'}
       width="2xl"
       form={form}
       onSubmit={handleSubmit}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Car, ArrowLeft } from 'lucide-react';
+import { AppName } from '@/components/common/AppName';
 import { PRIVACY_CONTENT } from '@/content/legalContent';
 
 export const PrivacyPage: React.FC = () => {
@@ -30,7 +31,7 @@ export const PrivacyPage: React.FC = () => {
           </Link>
         </div>
 
-        <p className="text-center text-sm text-tx-muted mt-8">Budget Drive Protocol</p>
+        <AppName />
       </div>
     </div>
   );

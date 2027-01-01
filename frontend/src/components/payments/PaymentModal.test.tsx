@@ -108,7 +108,7 @@ describe('PaymentModal - payment method (no default)', () => {
 
     const amountInput = (await screen.findByPlaceholderText('0.00')) as HTMLInputElement;
     fireEvent.change(amountInput, { target: { value: '50' } });
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
 
     expect(await screen.findByText(/choose a payment method/i)).toBeInTheDocument();
     expect(paymentsApi.create).not.toHaveBeenCalled();
@@ -181,7 +181,7 @@ describe('PaymentModal - default date (tenant-local "today", not browser/UTC clo
 
     renderModal();
     await fillAmountAndMethod('50', 'Cash');
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
     await screen.findByText(/payment recorded/i);
 
     fireEvent.click(screen.getByRole('button', { name: /record another/i }));
@@ -279,7 +279,7 @@ describe('PaymentModal - duplicate warning', () => {
 
     expect(await screen.findByText(/already recorded today/i)).toBeInTheDocument();
     // The user can still proceed - submit is not blocked by the warning.
-    expect(screen.getByRole('button', { name: /record payment/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /take a payment/i })).not.toBeDisabled();
   });
 
   it('dismisses the warning without blocking submission', async () => {
@@ -333,7 +333,7 @@ describe('PaymentModal - confirmation step', () => {
     renderModal({ onClose });
 
     await fillAmountAndMethod('50', 'Cash');
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
 
     expect(await screen.findByText(/payment recorded/i)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
@@ -350,7 +350,7 @@ describe('PaymentModal - confirmation step', () => {
     renderModal({ onClose });
 
     await fillAmountAndMethod('50', 'Cash');
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
     await screen.findByText(/payment recorded/i);
 
     fireEvent.click(screen.getByRole('button', { name: /^done$/i }));
@@ -365,7 +365,7 @@ describe('PaymentModal - confirmation step', () => {
     renderModal({ onClose });
 
     await fillAmountAndMethod('50', 'Cash');
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
     await screen.findByText(/payment recorded/i);
 
     fireEvent.click(screen.getByRole('button', { name: /record another/i }));
@@ -384,7 +384,7 @@ describe('PaymentModal - confirmation step', () => {
     renderModal();
 
     await fillAmountAndMethod('50', 'Cash');
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
     await screen.findByText(/payment recorded/i);
 
     fireEvent.click(screen.getByRole('button', { name: /print receipt/i }));
@@ -405,7 +405,7 @@ describe('PaymentModal - double-submission guard', () => {
     renderModal();
 
     await fillAmountAndMethod('50', 'Cash');
-    const confirmBtn = screen.getByRole('button', { name: /record payment/i });
+    const confirmBtn = screen.getByRole('button', { name: /take a payment/i });
     fireEvent.click(confirmBtn);
 
     await waitFor(() => expect(confirmBtn).toBeDisabled());
@@ -425,7 +425,7 @@ describe('PaymentModal - student selector (no preselected student)', () => {
 
     expect(await screen.findByText(/choose a student/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    fireEvent.click(screen.getByRole('button', { name: /take a payment/i }));
     expect(await screen.findByText(/please select a student/i)).toBeInTheDocument();
     expect(paymentsApi.create).not.toHaveBeenCalled();
   });
@@ -496,7 +496,7 @@ describe('PaymentModal - amount box shows what is typed, records exactly that', 
     expect(box.value).toBe(typed);
 
     await user.click(screen.getByRole('button', { name: 'Cash' }));
-    await user.click(screen.getByRole('button', { name: /record payment/i }));
+    await user.click(screen.getByRole('button', { name: /take a payment/i }));
     await waitFor(() => expect(paymentsApi.create).toHaveBeenCalledWith(expect.objectContaining({ amount: sent })));
   });
 
@@ -507,7 +507,7 @@ describe('PaymentModal - amount box shows what is typed, records exactly that', 
 
     await user.clear(box);
     await user.click(screen.getByRole('button', { name: 'Cash' }));
-    await user.click(screen.getByRole('button', { name: /record payment/i }));
+    await user.click(screen.getByRole('button', { name: /take a payment/i }));
 
     expect(box.value).toBe('');
     expect(await screen.findByText('Amount must be greater than 0')).toBeInTheDocument();

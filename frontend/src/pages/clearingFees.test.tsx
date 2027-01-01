@@ -109,7 +109,7 @@ const takePayment = async (role: string | undefined = 'owner', student: Partial<
 const settled = () => act(async () => new Promise((r) => setTimeout(r, 30)));
 const amount = () => screen.getByPlaceholderText<HTMLInputElement>('0.00');
 
-describe('A: after Waive and Record payment the open record and the page behind it are right at once', () => {
+describe('A: after Waive and Take a payment the open record and the page behind it are right at once', () => {
   for (const role of ['owner', 'admin'] as const) {
     it.each(['school', 'instructor'] as const)(`${role} waives a fee owed to the %s`, async (payee) => {
       school.role = role;
@@ -129,17 +129,17 @@ describe('A: after Waive and Record payment the open record and the page behind 
   it('a payment of a fee owed to the school', async () => {
     withFees(flag());
     const record = await openRecord();
-    await press(record.getByRole('button', { name: 'Record payment' }));
+    await press(record.getByRole('button', { name: 'Take a payment' }));
     await markIt('Check');
     await waitFor(() => expect(record.queryByText('Fee due')).toBeNull());
     await waitFor(() => expect(screen.queryByText(/fee not paid/)).toBeNull());
     expect(sent(MARK)).toEqual([{ fees: [{ id: 'fee-1', method: 'check', paidOn: expect.stringMatching(/^2026-/) }] }]);
   });
 
-  it('"Record payment" beside one of two: that one only, with nothing to choose', async () => {
+  it('"Take a payment" beside one of two: that one only, with nothing to choose', async () => {
     withFees(flag(), flag({ id: 'fee-2', amount: 40 }));
     const record = await openRecord();
-    await press(record.getAllByRole('button', { name: 'Record payment' })[1]);
+    await press(record.getAllByRole('button', { name: 'Take a payment' })[1]);
     expect(await screen.findByText('$40 no-show, Dec 14')).toBeInTheDocument();
     expect(screen.queryByText('Which fee was paid?')).toBeNull();
     await markIt('Zelle');
@@ -178,7 +178,7 @@ describe('A: after Waive and Record payment the open record and the page behind 
     withFees(flag());
     school.fail[MARK] = 500;
     const record = await openRecord();
-    await press(record.getByRole('button', { name: 'Record payment' }));
+    await press(record.getByRole('button', { name: 'Take a payment' }));
     await markIt('Cash');
     expect(await screen.findByRole('alert')).toHaveTextContent('Refused 500');
     expect(record.getByText('Fee due')).toBeInTheDocument();
@@ -188,7 +188,7 @@ describe('A: after Waive and Record payment the open record and the page behind 
     withFees(flag(), flag({ id: 'fee-2' }));
     const record = await openRecord();
     await twice(await startWaive(record));
-    await twice(record.getAllByRole('button', { name: 'Record payment' })[0]);
+    await twice(record.getAllByRole('button', { name: 'Take a payment' })[0]);
     await press(await screen.findByLabelText('Cash'));
     await twice(screen.getByRole('button', { name: 'Mark paid' }));
     expect(writes()).toEqual(['POST /fee-flags/fee-1/waive', MARK]);
@@ -247,7 +247,7 @@ describe('A: every place that clears a fee tells everything that shows one', () 
   });
 });
 
-describe('B: Record Payment says that it does not clear a fee', () => {
+describe('B: Take a payment says that it does not clear a fee', () => {
   const NOTICE = /also has/;
 
   it.each<[string, Flag[], string, string]>([
@@ -339,7 +339,7 @@ describe('B: Record Payment says that it does not clear a fee', () => {
     await screen.findByText(NOTICE);
     fireEvent.change(amount(), { target: { value: '50' } });
     await press(screen.getByRole('button', { name: 'Cash' }));
-    await press(screen.getByRole('button', { name: 'Record Payment' }));
+    await press(screen.getByRole('button', { name: 'Take a payment' }));
     await screen.findByRole('button', { name: 'Done' });
     expect(writes()).toEqual([PAY]);
     expect(flags[0].status).toBe('outstanding');

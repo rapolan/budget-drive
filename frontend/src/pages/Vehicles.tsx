@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Edit, Trash2, Car, Gauge, Hash } from 'lucide-react';
+import { Plus, Car, Gauge, Hash } from 'lucide-react';
 import { vehiclesApi } from '@/api';
 import type { Vehicle } from '@/types';
 import { VehicleModal } from '@/components/vehicles/VehicleModal';
 import { EmptyState, LoadingSpinner, BackButton, PageHeader } from '@/components/common';
 import { useSessionState } from '@/hooks/useSessionState';
+import { EditDeleteMenu } from '@/components/common/EditDeleteMenu';
 import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
@@ -15,6 +16,9 @@ import { TableOrCards } from '@/components/common/TableOrCards';
 import { SearchField } from '@/components/common/SearchField';
 
 type ViewMode = 'table' | 'cards';
+/** Which one it is, in words: also when only the plate is known. */
+const vehicleName = (v: Vehicle) =>
+  [[v.year, v.make, v.model].filter(Boolean).join(' '), v.licensePlate].filter(Boolean).join(', ') || 'this vehicle';
 const isViewMode = (v: string): v is ViewMode => v === 'table' || v === 'cards';
 
 export const VehiclesPage: React.FC = () => {
@@ -36,7 +40,7 @@ export const VehiclesPage: React.FC = () => {
       setDeleting(null);
     },
   });
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Vehicle | null>(null);
   const sendOnce = useSendOnce();
 
   const handleEdit = (vehicle: Vehicle) => {
@@ -44,9 +48,9 @@ export const VehiclesPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = (vehicle: Vehicle) => {
     deleteMutation.reset();
-    setDeleting(id);
+    setDeleting(vehicle);
   };
 
   const handleAddNew = () => {
@@ -95,7 +99,7 @@ export const VehiclesPage: React.FC = () => {
               onClick={handleAddNew}
             >
               <Plus className="h-5 w-5 flex-shrink-0" />
-              Add Vehicle
+              Add vehicle
             </Button>
           </>
         }
@@ -127,7 +131,7 @@ export const VehiclesPage: React.FC = () => {
                     onClick={handleAddNew}
                   >
                     <Plus className="h-4 w-4" />
-                    Add Vehicle
+                    Add vehicle
                   </Button>
                 }
               />
@@ -144,7 +148,7 @@ export const VehiclesPage: React.FC = () => {
                   'border-edge hover:brightness-110 hover:border-primary'
                 }`}
               >
-                {/* Header - Vehicle Name & Status */}
+                {/* Header - Vehicle Name */}
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-12 h-12 rounded-lg bg-accent-soft flex items-center justify-center text-primary flex-shrink-0">
@@ -159,9 +163,7 @@ export const VehiclesPage: React.FC = () => {
                       <p className="text-sm text-tx-muted truncate">{vehicle.model || '—'}</p>
                     </div>
                   </div>
-                  <StatusLabel tone={getStatusTone(vehicle.status)} className="capitalize">
-                    {vehicle.status}
-                  </StatusLabel>
+                  <EditDeleteMenu of={vehicleName(vehicle)} onEdit={() => handleEdit(vehicle)} onDelete={() => handleDelete(vehicle)} />
                 </div>
 
                 {/* Vehicle Details */}
@@ -185,38 +187,16 @@ export const VehiclesPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Ownership Badge */}
-                <div className="mb-4">
+                {/* Status and ownership */}
+                <div className="flex flex-wrap gap-2">
+                  <StatusLabel tone={getStatusTone(vehicle.status)} className="capitalize">
+                    {vehicle.status}
+                  </StatusLabel>
                   <StatusLabel tone="neutral">
                     {getOwnershipLabel(vehicle.ownershipType)}
                   </StatusLabel>
                 </div>
 
-                {/* Actions */}
-                <div className="flex items-center gap-2 pt-3 border-t border-edge">
-                  <Button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleEdit(vehicle);
-                    }}
-                    size="sm" className="flex-1"
-                  >
-                    <Edit className="h-4 w-4" />
-                    Edit
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(vehicle.id);
-                    }}
-                    className="p-2 text-tx-secondary hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-colors"
-                    title="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
               </div>
             ))
           )}
@@ -274,7 +254,7 @@ export const VehiclesPage: React.FC = () => {
                         onClick={handleAddNew}
                       >
                         <Plus className="h-4 w-4" />
-                        Add Vehicle
+                        Add vehicle
                       </Button>
                     }
                   />
@@ -310,24 +290,7 @@ export const VehiclesPage: React.FC = () => {
                     </StatusLabel>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(vehicle)}
-                        className="p-2 text-primary hover:brightness-75 hover:bg-status-info-bg rounded transition-colors"
-                        title="Edit vehicle"
-                      >
-                        <Edit className="h-5 w-5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(vehicle.id)}
-                        className="p-2 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded transition-colors"
-                        title="Delete vehicle"
-                      >
-                        <Trash2 className="h-5 w-5" />
-                      </button>
-                    </div>
+                    <EditDeleteMenu of={vehicleName(vehicle)} onEdit={() => handleEdit(vehicle)} onDelete={() => handleDelete(vehicle)} />
                   </td>
                 </tr>
               ))
@@ -350,14 +313,16 @@ export const VehiclesPage: React.FC = () => {
       )}
       {deleting && (
         <Ask
-          question="Are you sure you want to delete this vehicle?"
+          question={`Delete ${vehicleName(deleting)}?`}
           no="Cancel"
           yes="Delete"
           loading={deleteMutation.isPending}
           problem={deleteMutation.isError ? apiErrorMessage(deleteMutation.error, 'Could not delete this vehicle. Please try again.') : null}
           onNo={() => setDeleting(null)}
-          onYes={() => sendOnce(() => deleteMutation.mutateAsync(deleting))}
-        />
+          onYes={() => sendOnce(() => deleteMutation.mutateAsync(deleting.id))}
+        >
+          Are you sure you want to delete this vehicle?
+        </Ask>
       )}
     </div>
   );

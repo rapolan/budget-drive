@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { StatusLabel } from '@/components/common/StatusLabel';
 import { PageHeader } from '@/components/common';
-import { Bell, Mail, MessageSquare, Save } from 'lucide-react';
+import { Bell, Mail, Save } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 
 export const NotificationSettingsPage: React.FC = () => {
@@ -71,9 +70,6 @@ export const NotificationSettingsPage: React.FC = () => {
           <Mail className="mr-3 h-6 w-6 text-primary" />
           <div>
             <h2 className="text-lg font-semibold text-tx-primary">Email Notifications</h2>
-            <p className="text-sm text-tx-muted">
-              Powered by Gmail SMTP - 500 emails/day limit (free)
-            </p>
           </div>
         </div>
 
@@ -190,56 +186,6 @@ export const NotificationSettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* SMS Notifications (Future Feature) */}
-      <div className="page-card p-6 opacity-50">
-        <div className="mb-6 flex items-center">
-          <MessageSquare className="mr-3 h-6 w-6 text-tx-muted" />
-          <div>
-            <h2 className="text-lg font-semibold text-tx-primary">
-              SMS Notifications
-              <StatusLabel tone="neutral" className="ml-2">
-                Coming Soon
-              </StatusLabel>
-            </h2>
-            <p className="text-sm text-tx-muted">
-              Powered by Twilio - Available in Phase 1 Week 2
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-edge pb-4">
-            <div>
-              <h3 className="font-medium text-tx-muted">24-Hour SMS Reminder</h3>
-              <p className="text-sm text-tx-muted">
-                Send SMS 24 hours before lesson
-              </p>
-            </div>
-            <button
-              disabled
-              className="relative inline-flex h-6 w-11 items-center rounded-full bg-surface3"
-            >
-              <span className="inline-block h-4 w-4 translate-x-1 transform rounded-full bg-surface" />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-medium text-tx-muted">1-Hour SMS Reminder</h3>
-              <p className="text-sm text-tx-muted">
-                Send SMS 1 hour before lesson
-              </p>
-            </div>
-            <button
-              disabled
-              className="relative inline-flex h-6 w-11 items-center rounded-full bg-surface3"
-            >
-              <span className="inline-block h-4 w-4 translate-x-1 transform rounded-full bg-surface" />
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* Recipient Settings */}
       <div className="page-card p-6">
         <div className="mb-6 flex items-center">
@@ -347,9 +293,6 @@ export const NotificationSettingsPage: React.FC = () => {
             <li><code className="rounded bg-status-info-bg px-1">EMAIL_USER</code> - Your Gmail address</li>
             <li><code className="rounded bg-status-info-bg px-1">EMAIL_PASSWORD</code> - Gmail app-specific password (not your regular password)</li>
           </ul>
-          <p className="mt-3">
-            <strong>Free Tier:</strong> 500 emails/day (15,000/month) - Perfect for pilot phase
-          </p>
         </div>
       </div>
     </div>

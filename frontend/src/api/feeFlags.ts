@@ -19,7 +19,7 @@ export interface InstructorPaidInput {
   paidOn: string; // YYYY-MM-DD, the school's calendar day
 }
 
-/** How the office says a fee was paid: one of an instructor's four, or of Record Payment's six for the school. */
+/** How the office says a fee was paid: one of an instructor's four, or of Take a payment's six for the school. */
 export type PaidMethod = InstructorPaidMethod | PaymentMethod;
 /** One fee that was chosen in "Mark fees paid". */
 export interface ChosenFee {

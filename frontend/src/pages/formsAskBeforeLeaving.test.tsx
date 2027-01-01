@@ -77,7 +77,7 @@ const FORMS: Record<string, Form> = {
   },
   'Take a payment': {
     form: (close) => <PaymentModal isOpen student={mia} onClose={close} />,
-    name: 'Take a payment from Mia Minor', field: named('notes'), typed: 'Paid at the door', empty: '', save: 'Record Payment', request: 'POST /payments', cancel: false,
+    name: 'Take a payment from Mia Minor', field: named('notes'), typed: 'Paid at the door', empty: '', save: 'Take a payment', request: 'POST /payments', cancel: false,
     fill: () => { type(named('amount')(), '50'); fireEvent.click(screen.getByRole('button', { name: 'Cash' })); },
   },
   'Add a guardian': {
@@ -420,7 +420,7 @@ describe('guardians in the student form', () => {
 describe('dialogs inside the full student form', () => {
   it('Back closes the payment over it first, asking when something is typed; the form stays with what it had', async () => {
     await show((close) => <StudentModal student={mia} initialTab="enrollments" canSeeMoney onClose={close} />);
-    await press('Record payment', await screen.findByRole('region', { name: 'Balance' }));
+    await press('Take a payment', await screen.findByRole('region', { name: 'Balance' }));
     await settle();
     type(named('notes')(), 'Cash in hand');
     await phoneBack();

@@ -92,51 +92,51 @@ describe('BalanceBox - states and roles (docs/ARCHITECTURE.md section 67)', () =
     renderBox(student({ lifecycleStatus: 'active', balance: balance({ credit: 75 }) }), true, true);
     expect(screen.getByText('Paid ahead $75.00')).toBeInTheDocument();
     expect(screen.queryByText(/You owe them/)).not.toBeInTheDocument();
-    expect(buttonNames()).toEqual(['Record payment', 'Refund credit', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'Refund credit', 'History']);
   });
 
-  it.each(['owner', 'admin'] as const)('%s: credit held -> Record payment, Refund credit, History', (role) => {
+  it.each(['owner', 'admin'] as const)('%s: credit held -> Take a payment, Refund credit, History', (role) => {
     renderBox(student({ balance: balance({ credit: 200 }) }), ROLES[role].see, ROLES[role].manage);
     expect(screen.getByText('You owe them $200.00 credit')).toBeInTheDocument();
-    expect(buttonNames()).toEqual(['Record payment', 'Refund credit', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'Refund credit', 'History']);
   });
 
   it.each(['owner', 'admin'] as const)('%s: dropped/completed and owing -> Write off offered', (role) => {
     renderBox(student({ writeOffAvailable: true, balance: balance({ owed: 150 }) }), ROLES[role].see, ROLES[role].manage);
     expect(screen.getByText('Owes you $150.00')).toBeInTheDocument();
-    expect(buttonNames()).toEqual(['Record payment', 'Write off', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'Write off', 'History']);
   });
 
   it('active and owing (server says no write-off) -> no Write off', () => {
     renderBox(student({ writeOffAvailable: false, balance: balance({ owed: 150 }) }), true, true);
-    expect(buttonNames()).toEqual(['Record payment', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'History']);
   });
 
-  it('staff: Record payment and History only, even with credit or a write-off available', () => {
+  it('staff: Take a payment and History only, even with credit or a write-off available', () => {
     renderBox(student({ balance: balance({ credit: 200 }) }), ROLES.staff.see, ROLES.staff.manage);
-    expect(buttonNames()).toEqual(['Record payment', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'History']);
     cleanup();
     renderBox(student({ writeOffAvailable: true, balance: balance({ owed: 150 }) }), ROLES.staff.see, ROLES.staff.manage);
-    expect(buttonNames()).toEqual(['Record payment', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'History']);
   });
 
   // §73: what StudentModal passes staff (canSeeMoney && !canCloseOut).
   it('staff with requests on: Request credit refund / Request write-off, opening the dialog in request mode', async () => {
     (paymentsApi.getCreditsToRefund as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
     renderBox(student({ balance: balance({ credit: 200 }) }), true, false, true);
-    expect(buttonNames()).toEqual(['Record payment', 'Request credit refund', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'Request credit refund', 'History']);
     fireEvent.click(screen.getByRole('button', { name: 'Request credit refund' }));
     expect(await screen.findByRole('heading', { name: 'Request a credit refund - Dana Driver' })).toBeInTheDocument();
     expect(screen.getByText(/approves this before anything changes/i)).toBeInTheDocument();
     cleanup();
     renderBox(student({ writeOffAvailable: true, balance: balance({ owed: 150 }) }), true, false, true);
-    expect(buttonNames()).toEqual(['Record payment', 'Request write-off', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'Request write-off', 'History']);
   });
 
-  it('settled: "Balance settled" with Record payment and History', () => {
+  it('settled: "Balance settled" with Take a payment and History', () => {
     renderBox(student(), true, true);
     expect(screen.getByText('Balance settled')).toBeInTheDocument();
-    expect(buttonNames()).toEqual(['Record payment', 'History']);
+    expect(buttonNames()).toEqual(['Take a payment', 'History']);
   });
 
   it('archived: still shows the balance, but only History', () => {

@@ -3261,12 +3261,12 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
 
     expect(await screen.findByText('$50 no-show fee')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^mark paid$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /record payment/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /take a payment/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^waive$/i })).not.toBeInTheDocument();
     authRole.role = 'owner';
   });
 
-  it('Record payment follows the flag\'s own payee: none for a fee owed to the instructor (§72)', async () => {
+  it('Take a payment follows the flag\'s own payee: none for a fee owed to the instructor (§72)', async () => {
     (feeFlagsApi.getOutstandingForStudent as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [{ id: 'flag-1', tenantId: 'tenant-1', studentId: 'student-1', lessonId: 'lesson-1', lessonDate: '2026-01-01', amount: 50, kind: 'no_show', reason: 'No-show', status: 'outstanding', payee: 'instructor', owedToName: 'Maria Lopez', waivedBy: null, waivedReason: null, waivedAt: null, paidPaymentId: null, paidAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
     });
@@ -3274,7 +3274,7 @@ describe('StudentModal - persistent actions bar (Item 2)', () => {
     renderModal(editableStudent(), { initialTab: 'progress' });
 
     expect(await screen.findByText('$50 no-show fee, owed to Maria Lopez')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /take a payment/i })).not.toBeInTheDocument();
   });
 
   it('fee history shows who marked each fee, and only owner/admin can undo "Paid to Maria Lopez" (§72)', async () => {

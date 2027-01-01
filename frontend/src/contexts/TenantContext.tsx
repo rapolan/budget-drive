@@ -9,7 +9,7 @@ import { setSchoolColor } from '@/utils/myLook';
 const TENANT_NOW_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 // index.html's own title, for when no school is open.
-const SIGNED_OUT_TITLE = 'Budget Driving School - Management System';
+const SIGNED_OUT_TITLE = 'Driving school';
 
 interface TenantContextType {
   tenant: Tenant | null;

@@ -637,7 +637,7 @@ describe('Settings - General tab label association (accessibility)', () => {
     renderSettingsPage();
     fireEvent.click(screen.getByRole('tab', { name: /general/i }));
 
-    const sixHours = await screen.findByRole('button', { name: '6h ⭐' });
+    const sixHours = await screen.findByRole('button', { name: '6h' });
     expect(sixHours).toHaveAttribute('aria-pressed', 'true');
 
     const eightHours = screen.getByRole('button', { name: '8h' });
@@ -1117,7 +1117,7 @@ describe('Settings - Scheduling: max students while typing, buffer before load',
     expect(seen.filter((v) => v !== '45')).toEqual([]);
   });
 
-  it('a settings row without a buffer shows the default 15, and 15 is the starred chip', async () => {
+  it('a settings row without a buffer shows the default 15, and 15 is the chosen one', async () => {
     vi.mocked(schedulingApi.getSchedulingSettings).mockResolvedValue({
       defaultLessonDuration: 120,
       defaultMaxStudentsPerDay: 3,
@@ -1125,7 +1125,7 @@ describe('Settings - Scheduling: max students while typing, buffer before load',
     renderSettingsPage();
     const box = (await screen.findByLabelText(/buffer time between lessons/i)) as HTMLInputElement;
     expect(box.value).toBe('15');
-    expect(screen.getByRole('button', { name: /15 min ⭐/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /15 min/ })).toBeInTheDocument();
   });
 
   it('if the settings cannot load, it says so instead of showing made-up values', async () => {
@@ -1176,8 +1176,8 @@ describe('Settings - General shows what the server will actually do', () => {
     expect(await value(/late cancellation window/i)).toBe('0');
     expect(await value(/driver education discount/i)).toBe('0');
     // No chip pretends a $50 fee or a 24-hour window is set.
-    expect(screen.getByRole('button', { name: '$50 ⭐' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: '24h ⭐' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '$50' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '24h' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('no settings saved: the boxes the server defaults the same way are unchanged (6 h, 120 min, $150, 1/day, 30 h, 90 days)', async () => {

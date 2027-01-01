@@ -58,7 +58,7 @@ describe('Instructors page - staff', () => {
     renderPage();
     expect(await screen.findByText('Pat Teacher')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add instructor/i })).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Delete instructor')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     expect(screen.queryByText('Hourly Rate')).not.toBeInTheDocument();
     cleanup();
 
@@ -66,7 +66,8 @@ describe('Instructors page - staff', () => {
     renderPage();
     expect(await screen.findByText('Pat Teacher')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /add instructor/i })).toBeInTheDocument();
-    expect(screen.getByTitle('Delete instructor')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Pat Teacher' }));
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(screen.getByText('Hourly Rate')).toBeInTheDocument();
   });
 });

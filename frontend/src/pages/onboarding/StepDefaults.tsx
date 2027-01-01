@@ -70,8 +70,9 @@ export const StepDefaults: React.FC<StepDefaultsProps> = ({ driverEducationEnabl
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-4 sm:grid-cols-2 sm:gap-3">
         <GlassInput
+          labelAbove
           label="Default lesson price ($)"
           type="number"
           min="0"
@@ -81,6 +82,7 @@ export const StepDefaults: React.FC<StepDefaultsProps> = ({ driverEducationEnabl
         />
 
         <GlassInput
+          labelAbove
           label="Lesson length (minutes)"
           type="number"
           min="1"
@@ -90,6 +92,7 @@ export const StepDefaults: React.FC<StepDefaultsProps> = ({ driverEducationEnabl
       </div>
 
       <GlassInput
+        labelAbove
         label="Buffer between lessons (minutes)"
         type="number"
         min="0"
@@ -99,6 +102,7 @@ export const StepDefaults: React.FC<StepDefaultsProps> = ({ driverEducationEnabl
 
       {driverEducationEnabled && (
         <GlassInput
+          labelAbove
           label="Driver Education classroom course price ($)"
           type="number"
           min="0"

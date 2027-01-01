@@ -60,8 +60,6 @@ function oldPieces(source: string): { kind: Kind; line: number }[] {
   return found;
 }
 
-const SIGN_IN = 'The next job: sign-in, sign-up, invite and setup.';
-const EDIT_DELETE = 'The next job: edit and delete on Instructors and Vehicles.';
 const CALENDAR = 'Blocks of a calendar: as small as the time they stand for.';
 const PAPER = 'Printed, or the certificate itself: it looks like the paper.';
 const TURNS_ON = 'A switch that turns something on and off, not a button with a word.';
@@ -71,19 +69,7 @@ const DAYS = 'The days of a week to choose from: higher than a button, with two 
  * down here too. A new line is a decision, not a way to get this test green.
  */
 const STILL_THERE: Record<string, { why: string } & Partial<Record<Kind, number>>> = {
-  // For a later job.
-  'pages/Login.tsx': { why: SIGN_IN, 'small text': 1 },
-  'pages/Signup.tsx': { why: SIGN_IN, 'small text': 1 },
-  'pages/AcceptInvite.tsx': { why: SIGN_IN, 'square button or field': 4 },
-  'pages/onboarding/Onboarding.tsx': { why: SIGN_IN, 'small text': 1 },
-  'pages/onboarding/StepOfferings.tsx': { why: SIGN_IN, 'small text': 4, 'button by hand': 2 },
-  'components/common/GlassInput.tsx': { why: SIGN_IN, 'small text': 3 },
-  'components/common/GlassSelect.tsx': { why: SIGN_IN, 'small text': 3 },
-  'components/common/BackButton.tsx': { why: 'The next job: "← Back".', 'square button or field': 1 },
-  'pages/Instructors.tsx': { why: EDIT_DELETE, 'square button or field': 3 },
-  'pages/Vehicles.tsx': { why: EDIT_DELETE, 'square button or field': 3 },
-  'pages/Settings.tsx': { why: `The next job: the quick choices. The one by hand: ${TURNS_ON}`, 'small text': 20, 'square button or field': 13, 'button by hand': 1 },
-  // To stay.
+  'pages/Settings.tsx': { why: TURNS_ON, 'button by hand': 1 },
   'components/home/DayGrid.tsx': { why: CALENDAR, 'small text': 6, 'square button or field': 2 },
   'components/calendar/WeekGrid.tsx': { why: CALENDAR, 'small text': 3, 'square button or field': 2 },
   'components/calendar/MonthView.tsx': { why: CALENDAR, 'small text': 2 },
