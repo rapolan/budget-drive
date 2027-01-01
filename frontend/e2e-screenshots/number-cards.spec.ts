@@ -422,7 +422,7 @@ test('writes: add a student and finish another, and the numbers on Students are 
   const more = page.getByRole('button', { name: 'Show more' });
   while (!(await finish.count()) && (await more.count())) { await more.first().click(); await settle(page); }
   await finish.first().click();
-  await page.getByRole('dialog', { name: /^Mark .* complete\?$/ }).getByRole('button').last().click();
+  await page.getByRole('dialog', { name: /^Finish .*'s program\?$/ }).getByRole('button').last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect((await same('finished'))[2].n).toBe(start[2].n + 1);
   await page.close();

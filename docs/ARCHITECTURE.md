@@ -4395,6 +4395,7 @@ Getting Started stays above it all until done or dismissed (never for a viewer).
 |---|---|---|---|
 | Certificate forms held too long | `/certificate-stock/held-too-long` (§74) | office, viewer; certificates on | Stock (`/certificate-stock` for a viewer) |
 | Licenses, if any has expired | `/dashboard/license-expiry-alerts` | all | Instructors |
+| Students ready to finish | `GET /students/overview?step=finish` (§108): its number, and the first two names | office | one: that student's page; more: Students, on "To finish" |
 | Requests to approve | `/approvals/summary` `waiting`, count only | office | Approvals |
 | Your requests waiting | the same, `myPending` | staff | Approvals |
 | Permits expiring | today to 30 days | all | the student when there is one, else Students |
@@ -4426,7 +4427,7 @@ Between 1024 and 1600px it shows 3 rows and "2 more", which opens the rest in pl
 - *The same place:* `useSamePlace` keeps in memory how far down the page was and which lines were open. It is used with Back, and with a link to Home from the page that was opened from Home. Any other way in starts at the top. Cleared when the browser changes hands (§101). Each page (by its address) has a memory of its own: what Students kept is never given to Payments, and a visit to Payments doesn't push it out (§115). What scrolls is `<main>`, or the part of the page marked `data-keeps-place`.
 - *Find a student* is `StudentSearch` with `screen`: the same box, rules and results, over the whole screen, in the part the on-screen keyboard leaves free (`visualViewport`).
 
-**Marking one after another** (`MarkLessons`, from Mark in To do): the lessons of the review queue, in its order, fixed when the panel opens. `MarkLessons` only decides which lesson is next; every step is `MarkLessonDialog` with `series`, so the confirmation, fee sentences and errors are the ones used everywhere. The badges they earned (§122) come together when the panel closes, never in between.
+**Marking one after another** (`MarkLessons`, from Mark in To do): the lessons of the review queue, in its order, fixed when the panel opens. `MarkLessons` only decides which lesson is next; every step is `MarkLessonDialog` with `series`, so the confirmation, fee sentences and errors are the ones used everywhere. The badges they earned (§122), and who can finish the program now (§108), come together when the panel closes, never in between.
 
 - The panel stays; the confirmation takes the place of the buttons in it. The next lesson comes only after the server has answered.
 - The queue is read again when the panel opens and after every save. A lesson no longer in it is passed over with a line that says so. If the page didn't know yet, the server refuses the second mark (409, §107), the queue is read again, and it is passed over then.
@@ -4698,7 +4699,7 @@ The same for money: one line in `audit_log` for each event, on the same client a
 | 3 | book | active behind-the-wheel program, no upcoming driving lesson (§121) |
 | 4 | pay | money owed, only upcoming lessons |
 | 5 | add | no birth date, a minor without a guardian, no program |
-| 6 | finish | all hours done (below), or every classroom day attended |
+| 6 | finish | all hours done (below), or every classroom day attended. For the office this is a group of its own, "Ready to finish" (below) |
 
 - **All hours done: Finish stays** until the office marks the program complete, however long it takes; the app never completes a program by itself (fix/finish-stays). It means: an active behind-the-wheel program on the hours track, every required hour reached (hours from another school count, §123), and no lesson still `scheduled`, also not an older one nobody marked. Nothing is left to book for them, so the days since a lesson, a cancelled or missed lesson and an expired permit are no reason to call or to go quiet. Before Finish come only an open no-show alert (call), money (pay) and missing details (add). `allHoursDone` in `studentNextStep.ts` is the one place that decides it, and `nextCallOf` asks the same rule, so "Mark as contacted" promises no later call. A paused program stays Quiet. Adults on the lessons track and online driver education are not in it.
 - **Quiet comes before all of them:** more than 60 days without a lesson (not once all hours are done), or a suspended or inactive program. No step. No step and not quiet is **On track**.
@@ -4710,6 +4711,37 @@ The same for money: one line in `audit_log` for each event, on the same client a
 `computeStudentStatus` (`frontend/src/utils/studentStatus.ts`) still serves Home and the student's record. `backend/src/__tests__/fixtures/nextStepCases.json` is **one table of cases that runs against both**. Change a follow-up or quiet rule in both, and in the table, or CI fails. A student with all hours done has status `ready_to_book` there, with the words "All hours done" and the reason "Mark the program complete"; the hours are `hoursReached` of the server's progress, never worked out again.
 
 Home's "students to follow up" (§104) are exactly the students of the Follow up filter: `isToFollowUp`, which is `needs_attention` or an open no-show alert of an active student who isn't quiet. The same table proves both sides.
+
+### Ready to finish (feat/finish-student)
+
+**Before:** a student whose hours were done stood at the bottom of "Next step" and nowhere else. Who didn't look there left them under Active.
+
+**"Ready to finish" means: the rule's next step is `finish`.** There is no second rule. The server says it, and these show it, for owner, admin and staff only:
+
+| Where | What | From |
+|---|---|---|
+| Right after the last lesson | a card in the window of the badges: "All 6 hours are done", "Finish program" | `ready` beside `data`, in the answer to `POST /lessons/:id/complete` and to a day in the Review Queue |
+| Home | "1 student ready to finish" (§104) | `step=finish` |
+| Students | the group on top of "Next step", and the pill "To finish" | `counts.groups.finish`, `counts.toFinish` |
+| The student's page | the main button, "Next lesson" and the label under the name (§111) | `nextStep`, `reason` |
+
+- **One number.** The line on Home, the pill and the group count the same students. The pill counts the whole school like the other pills; the group follows the filters. A minor and an adult, behind the wheel and driver education in class: whoever the rule says.
+- **Who doesn't finish programs hears nothing of it.** For an instructor and a viewer these students are in the group `next`, as before; `toFinish` is `null`; `step=finish` and `group=finish` are a 403; marking a lesson answers without `ready`. Their card still says "All hours done".
+- **`ready`** is worked out after the save (`readyToFinish` in `studentOverviewService.ts`), by the rule and from the facts of the page: `studentId`, `firstName`, `fullName`, `enrollmentId` and `hoursRequired`, the student's own. Only for behind the wheel. Nobody ready, or it couldn't be worked out (that is logged): no `ready`, and the lesson counts as saved. A day in the Review Queue is asked once, when all its lessons are saved.
+- **Nothing is stored.** Correct the lesson, book another one or add a fee, and every reminder is gone.
+
+### The question before a program is finished
+
+`components/students/finish/FinishWindow.tsx`, the one window for every Finish button: on a card, in the list, on the student's page, in the "…" menu and right after the last lesson. The words are in `utils/finishWords.ts`. "Mark completed" in Programs is a step of its own (§135), with the same title, button and warnings.
+
+- **Read fresh.** It loads the student when it opens, and the button waits for that. What it says comes from there, never from the list, which can be old.
+- **The first card:** the program, "6 of 6 hours, 3 lessons done" and the money: owed, an unpaid fee, credit. Above it what to know first: too few hours (§122), no birth date.
+- **The second card** says what follows, from `finishing` (`GET /students/:id/overview`, office only): per open program where the student stands afterwards (`studentLifecycleFor`, the rule of §67), which other program is still open, and whether a certificate is next. That last one is true when the program would be on a list of Certificates (§13), and false with fewer hours than are required.
+- **A refusal** stays in the window, in the server's words.
+- **Finished in the meantime**, in another tab or by somebody else: the window says "Already finished", and nothing is saved twice. `POST /enrollments/:id/complete` answers `alreadyComplete: true` beside `data` when the first press came from elsewhere (§109).
+- **Afterwards** `refreshAfterFinish` reads everything again that can show it, and the badges come as always (§122).
+
+Pictures: [phone, before and after](screenshots/finish-phone-before-after.webp), [laptop, before and after](screenshots/finish-laptop-before-after.webp).
 
 ### "Mark as contacted" (fix/contacted-clears-notice)
 
@@ -4741,18 +4773,18 @@ Read-only. Same roles as `GET /students`, which is unchanged. An instructor gets
 | Parameter | Values |
 |---|---|
 | `status` | `active` (default), `dropped`, `completed`, `archived` |
-| `step` | `book`, `pay`, `call`: everyone the condition fits, not only those whose step it is, so the list has as many as the count says |
+| `step` | `finish` (office only), `book`, `pay`, `call`: everyone the condition fits, not only those whose step it is, so the list has as many as the count says |
 | `program` | `btw`, `de` |
 | `only` | `no_show`, `turning_18`, `needs_guardian`: the lists other pages link to. Without `status` they look at every student who isn't archived; `no_show` at the archived too |
-| `group` | `next`, `track`, `quiet` |
+| `group` | `finish` (office only), `next`, `track`, `quiet` |
 | `sort` | `next_step` (default), `name`, `newest`, `oldest`, `last_lesson`, `progress` |
 | `page`, `limit` | 50 by default, 100 at most |
 
-Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403.
+Anything else is a 400, as is `step` or `group` with a status other than active. `step=pay` from a role that sees no money is a 403, as is `finish` from a role that finishes no program.
 
-A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert`, `contactedOn` (above), `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
+A row is the row of `GET /students` plus `nextStep`, `attention`, `reason`, `nextLesson`, `group`, `noShowAlert`, `contactedOn` (above), `scheduledLessons` and `scheduledDrivingLessons` (of those, the ones that count as driving, §121). `counts` has the lifecycle, `toFinish` (`null` for who finishes no program), `toBook`, `toPay` (`null` without money), `followUp` and the group sizes. They count the whole school, not the page; all but the group sizes follow only `program`, the group sizes follow every filter.
 
-Order: call then pay with attention, each by the oldest reason; then book, pay, add, finish; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
+Order: for the office, ready to finish by name; call then pay with attention, each by the oldest reason; then book, pay, add; On track by next lesson; Quiet by name. Always the id last, so no student is skipped or repeated between pages. "Today" comes from `tenantTime.ts`.
 
 **Cost.** One query per kind of fact for the school, never one per student. All active students are worked out for each request, because the counts and the order need them all. 2,000 active students with 20,000 lessons: about 310 ms, 370 ms the first time, on a development machine. No index was needed.
 
@@ -4762,10 +4794,10 @@ Order: call then pay with attention, each by the oldest reason; then book, pay, 
 
 - **Words and colors in one place:** `cardView()` turns a row into its ring, line, money and tone. Amber (`status-warning`) only with attention, green (`status-success`) only for Finish and a full ring, the accent for the rest. In the List amber is on the words and the button only, never the row (§110). Neither amber nor green follows the accent.
 - **Pages of 50, "Show more".** The key is `['students', 'overview', filters, today]`: everything that refreshes `['students']` refreshes it, and a new school day asks again. Another filter is another key, so an old answer can't replace a newer one. When a total changed between two pages, all are read again.
-- **Sections** (Next step, On track, Quiet) only for active students in the default order. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
+- **Sections** (Ready to finish, Next step, On track, Quiet) only for active students in the default order, in all three views. In the List the first is a table of its own, and the rest is "Other active students". The pill "To finish" is left out at 0, unless it is the one chosen. A filter or another sort is one list with a heading. Quiet asks for its rows when it is opened.
 - **View:** `students_view` in localStorage. Below 1024px always cards, without a switch. From 1200px there is also Side by side (§115). Filters are in sessionStorage (`students-filters`).
 - **Focus** follows the student to the new place (`useKeepFocus`, now for lessons and students). It waits while a dialog is open.
-- **Roles.** Owner, admin and, since fix/staff-programs, staff have Finish and "Mark complete" (§135). The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
+- **Roles.** Owner, admin and, since fix/staff-programs, staff have Finish and "Finish program" or "Mark complete" in the menu (§126, §135). The route stays office-only; the page itself is also safe for a viewer (no writes, no money).
 
 Tests: TESTING.md §2.149.
 
@@ -4790,7 +4822,7 @@ Tests: TESTING.md §2.149.
 - **Reopen** (§11) sets the enrollment active again, so the next completion is a new one with a new date and hash.
 - **Who:** owner, admin and, since fix/staff-programs, staff (§135). **Not changed:** `completeAndIssueDeCertificate`, which refuses a second completion with a 400 under its own lock.
 
-**One click, one request.** `frontend/src/hooks/useSendOnce.ts`: a ref, because both clicks of a fast double click can land before the page redraws, so `isPending` is too late. It is free again after a success or a failure. Used by every button that completes a program (`FinishDialog`, and the Progress and Enrollments tabs of `StudentModal`) and by both buttons of `CallPanel`. The two tabs of `StudentModal` now also show why a completion was refused; before, only a missing birth date was said.
+**One click, one request.** `frontend/src/hooks/useSendOnce.ts`: a ref, because both clicks of a fast double click can land before the page redraws, so `isPending` is too late. It is free again after a success or a failure. Used by every button that completes a program (`FinishWindow`, and the Progress and Enrollments tabs of `StudentModal`) and by both buttons of `CallPanel`. The two tabs of `StudentModal` now also show why a completion was refused; before, only a missing birth date was said.
 
 Tests: TESTING.md §2.150.
 
@@ -4810,7 +4842,7 @@ Tests: TESTING.md §2.150.
 - there is a birth date, and it makes them 18 or older on the school's day;
 - the viewer is owner or admin. Staff see Book, a viewer neither.
 
-Finish opens the same `FinishDialog`, always for the behind-the-wheel program.
+Finish opens the same `FinishWindow` (§108), always for the behind-the-wheel program.
 
 **The words**
 
@@ -4864,7 +4896,7 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 |---|---|
 | `components/students/overview/useStudentForms.tsx` | every form and dialog of a student, one at a time, and what is in the "…" menu (`menuFor`; the menu itself is `StudentMenu`, §126) |
 | `hooks/useFollowUp.ts` | "Mark as contacted", which closes the no-show alerts too, and "Dismiss no-show follow-up", one request each. It remembers nothing: whether somebody was contacted is `contactedOn` of the student (§108) |
-| `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. New: `whoWords`, `balanceWords`, `unpaidFeeWords`, `lessonToBook`. Counted hours have a line of their own (§122) |
+| `utils/studentCards.ts` | the ring, the balance, the reason, the days: the same words as on the cards. Also `ageWords`, `nameLabel`, `nameSpoken` and `lessonsCounted` (below), `balanceWords`, `unpaidFeeWords`, `lessonToBook`. Counted hours have a line of their own (§122) |
 | `utils/balanceText.ts` | `creditCanBeRefunded`, `debtCanBeWrittenOff`, also used by the Balance box |
 
 **One click, one request.** `useSendOnce` (§109) now also guards the dialogs the page opens: payment, fees paid and its Undo, refund, correction, void, refund credit, write off, drop, delete. Before, a fast double click on "Mark paid" sent two requests.
@@ -4872,6 +4904,22 @@ The student as above, and with `useStudentParts` (`components/students/page/useS
 ### Layout
 
 From 1024px: a glass card with the name and three answers (next lesson, balance, who to call), then two columns with every part open. Below it: the three answers, then a row per part with a short answer. A row opens its part over the whole screen (`useBackCloses`), and the phone's Back closes it.
+
+**Under the name** (feat/finish-student): the age, "16 years old", and at most one round label. Without a birth date a yellow "Birth date missing" takes the place of the age. The label (`nameLabel`) is the first that fits:
+
+| | Label | When |
+|---|---|---|
+| 1 | Archived; "Dropped Jan 1"; Completed; Completed, awaiting certificate | the lifecycle |
+| 2 | Program suspended; Program inactive | the program is paused |
+| 3 | Ready to finish, green | the rule's next step is `finish`, for who may finish |
+| 4 | All hours done | the hours are done and something else comes first; also for a viewer |
+| 5 | 2 lessons to go | hours are counted |
+| 6 | Driver education | a driver education program is open |
+| 7 | No program yet | |
+
+An adult whose lessons aren't counted has none of 4 and 5, so usually no label. What is not in the header stands where it belongs: "3 lessons done" at the top of Lessons (`lessonsCounted`), the program and its class days or online hours in Programs, and why somebody was dropped in Programs and History. For a screen reader the ring and the label are one sentence (`nameSpoken`): "16 years old, 6 of 6 driving hours, 3 lessons done, ready to finish."
+
+**Ready to finish behind the wheel** (§108): the main button is "Finish program", and "Book a lesson" is in the "…" menu. "Next lesson" says "All 6 hours are done" in green, with the last lesson under it and no second button. Adults whose lessons aren't counted and driver education keep "Finish" in that answer and "Book a lesson" as the main button. When something else comes first, nothing changes.
 
 **Badges** (§122): on a phone a card between the answers and the rows; from 1024px first in the right column. In Side by side the same with two columns, and with one right under the answers.
 
@@ -5418,12 +5466,13 @@ None is ever below 0. The minutes done are added up in one place (`done` there),
 | Lesson panels | "Lesson 3" without "of 3", and the hours |
 | Record, Progress tab | the big words and the bar are hours, the lessons under them |
 
-**Completing with too few hours is not refused.** It is said first (`ShortHoursWarning`, words from `shortHours`), in amber with an icon: "Mia has 3 of 6 driving hours." For a minor also "A minor can't get the DMV certificate before 6 hours.", without a date of birth "The date of birth is missing." The button says "Complete with 3 of 6 hours". `POST /enrollments/:id/complete` checks, answers and records as before.
+**Completing with too few hours is not refused.** It is said first (`ShortHoursWarning`, words from `shortHours`), in amber with an icon: "Mia has 3 of 6 driving hours." For a minor also "A minor can't get the DMV certificate before 6 hours.", without a date of birth "The date of birth is missing." The button says "Finish with 3 of 6 hours". `POST /enrollments/:id/complete` checks, answers and records as before.
 
 | Way to complete behind the wheel | Warning |
 |---|---|
-| Finish on a card, in the list, in Side by side or on the student's page | in `FinishDialog`; only offered when the hours are reached, so it shows when a lesson was corrected meanwhile |
-| "Mark complete" in the green card of the three dots (§126), in the same places | the same dialog |
+| Finish on a card, in the list, in Side by side or on the student's page | in `FinishWindow` (§108); only offered when the hours are reached, so it shows when a lesson was corrected meanwhile |
+| "Finish program" right after the last lesson (below) | the same window |
+| "Finish program", for an adult or driver education "Mark complete", in the green card of the three dots (§126), in the same places | the same window |
 | Full record, Enrollments, "Mark complete" (also reached from the button at the top of the form) | yes: this is where it can be done with too few hours |
 | Full record, Progress, "Mark program complete" for somebody who turned 18 | yes |
 
@@ -5454,6 +5503,8 @@ The worksheet, the certificate checklist and the transcript add up our driving h
 **The moment.** Completing a lesson, a program, or a day in the Review Queue answers `badges` beside `data`, only when that request itself changed something and earned one: what there is now, less what there would be without it. A second press earns nothing. Each entry has the student's first name and `textTo`: under 18 the primary guardian, else the student (also without a birth date, §111), and `null` without a number. An instructor completes only their own lessons, and has these numbers with them (§28); when the lesson was more than 90 days ago `textTo` is `null`. It is worked out after the save; when that fails it is logged, and the save stands.
 
 **On the screen.** `Badges` (`components/badges/`) only draws what the server sends, and knows no role or page, so a student portal can use it. `BadgesCard` is the card on the pages (§28, §111); without badges, or when they don't load, there is no card. `BadgeMomentProvider`, above the pages, shows `BadgesEarnedWindow` once the window that did the marking has closed; whoever completes something calls `celebrate(answer)`. `useHoldBadges` keeps it away while lessons are marked one after another (§104).
+
+**Ready to finish, in the same window** (feat/finish-student, §108). When the answer has `ready`, the student gets a card "All 6 hours are done" with "Finish program", under the badge or by itself. Several lessons marked at once: one window, with a card for each student, whoever can be finished first. "Finish program" puts the question of §108 in its place; Cancel brings it back, and after finishing the other students are still there. A badge that was shown isn't shown again.
 
 "Text Laura" is an `sms:` link with the words in it (`smsLink`): the person sends it from their own Messages. **The app sends nothing and saves nothing.** From 1024px there is also "Copy text". A badge is not the DMV certificate: no text here may say passed, licensed or certified.
 
@@ -5641,9 +5692,9 @@ A part with nothing in it isn't drawn.
 | Part | |
 |---|---|
 | The student | Below 1024px: the ring, the name, the ring's words (§122) and X. On a laptop only the name, and only on the cards and in the list (`named`) |
-| What needs doing | Green: a program that can be marked complete, one card each, by the rule and for the people of `finishItems` (§122). Amber: unpaid late or no-show fees, "Mark paid" (owner, admin, staff) and "Waive" (owner, admin). The kind comes from `outstandingFeeReasons` |
+| What needs doing | Green: a program that can be finished ("Finish program"; for an adult whose lessons aren't counted and driver education "Mark complete"), one card each, by the rule and for the people of `finishItems` (§122). Amber: unpaid late or no-show fees, "Mark paid" (owner, admin, staff) and "Waive" (owner, admin). The kind comes from `outstandingFeeReasons` |
 | Call, Text, Email | `ContactPart.tsx`. The people open under the buttons, in the order of the Call panel: both use `useContacts` |
-| Actions | "Book a lesson" (cards and list, when no Book button is beside the dots, never archived), "Edit contact info" (§112), "Full record" (`StudentModal`), "No-show follow-up", "Archive or hold" (page and Side by side) |
+| Actions | "Book a lesson" (cards and list, when no Book button is beside the dots, never archived; on the page when its main button is "Finish program"), "Edit contact info" (§112), "Full record" (`StudentModal`), "No-show follow-up", "Archive or hold" (page and Side by side) |
 | Leaving | "Drop student" (§67), "Delete" (owner, admin, and `canDelete`) |
 
 - **Nothing is saved from the menu.** Every button opens the panel or dialog that existed. The menu gives the focus back to the dots first, so whatever opens next gives it back there too.

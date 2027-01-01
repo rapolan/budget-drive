@@ -11,7 +11,7 @@ import { formatHours } from '@/utils/formatHours';
 import { proofOf } from '@/utils/hoursElsewhere';
 import { getPaymentMethodLabel } from '@/utils/paymentMethods';
 import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
-import { dayWords, dollars, studentName } from '@/utils/studentCards';
+import { completedWords, dayWords, dollars, studentName } from '@/utils/studentCards';
 import { homeAddress, ownPickupAddress } from '@/utils/studentPickupAddress';
 import { toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
@@ -231,7 +231,7 @@ export const ProgramsPart: React.FC<PartProps & { onChoose?: () => void; onAdd?:
               const { state, why } = programState(e, today);
               const days = e.deDeliveryMode === 'classroom' ? e.classroomAttendance?.attendedCurriculumDays.length ?? 0 : null;
               const more = [
-                e.programType === 'driver_education' && (e.deDeliveryMode === 'online' ? 'Online class' : e.deDeliveryMode === 'classroom' && [student.deEnrollment?.id === e.id && student.deEnrollment.cohortName, `${days} of 4 class days`].filter(Boolean).join(', ')),
+                e.programType === 'driver_education' && (e.deDeliveryMode === 'online' ? (student.deEnrollment?.id === e.id ? completedWords(student, 'de').title : 'Online class') : e.deDeliveryMode === 'classroom' && [student.deEnrollment?.id === e.id && student.deEnrollment.cohortName, `${days} of 4 class days`].filter(Boolean).join(', ')),
                 e.enrollmentDate && `Since ${day(e.enrollmentDate, today)}`,
                 why,
                 e.externalDeCompleted && ['Driver education done elsewhere', e.externalDeProvider, e.externalDeCompletedDate && day(e.externalDeCompletedDate, today)].filter(Boolean).join(', '),

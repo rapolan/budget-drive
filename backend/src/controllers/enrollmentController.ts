@@ -81,6 +81,7 @@ export const completeEnrollment = asyncHandler(async (req: Request, res: Respons
   res.json({
     success: true,
     data: enrollment,
+    ...(alreadyComplete && { alreadyComplete }),
     ...(badges.length > 0 && { badges }),
     message: alreadyComplete ? 'Already marked complete' : 'Enrollment marked complete',
   });

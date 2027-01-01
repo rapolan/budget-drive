@@ -104,7 +104,7 @@ interface Case {
 const CASES: Record<string, Case> = {
   'a new student with nothing on record': { over: { ...book(), ...btw(0, 3), canDelete: true }, drop: true },
   'a minor in the middle': { over: { ...minor, ...btw(1, 3) }, book: true, drop: true },
-  'a minor with all hours done': { over: { ...minor, ...finish() }, tasks: ['All 6 hours done / Behind the wheel'], todo: [['Mark complete'], ['Mark complete']], book: true, drop: true },
+  'a minor with all hours done': { over: { ...minor, ...finish() }, tasks: ['All 6 hours done / Behind the wheel'], todo: [['Finish program'], ['Finish program']], book: true, drop: true },
   'an adult who may be done': { over: { ...book(), ...btw(2, 2, 'lessons') }, tasks: ['Lessons done / Behind the wheel'], todo: [['Mark complete'], ['Mark complete']], drop: true },
   'driver education in class, every day attended': { over: { ...minor, ...classroom(4) }, tasks: ['All class days attended / Driver education'], todo: [['Mark complete'], ['Mark complete']], book: true, drop: true },
   'driver education in class, half way': { over: { ...minor, ...classroom(2) }, book: true, drop: true },
@@ -112,7 +112,7 @@ const CASES: Record<string, Case> = {
   'both programs': {
     over: { ...minor, ...online(null), ...btw(3, 3) },
     tasks: ['All 6 hours done / Behind the wheel', 'Online class / Driver education'],
-    todo: [['Mark complete, behind the wheel', 'Mark complete, driver education'], ['Mark complete, behind the wheel', 'Mark complete, driver education']], book: true, drop: true,
+    todo: [['Finish program, behind the wheel', 'Mark complete, driver education'], ['Finish program, behind the wheel', 'Mark complete, driver education']], book: true, drop: true,
   },
   'one with a fee': { over: { ...minor, ...fee(50) }, tasks: ['$50 owed / No-show fee'], todo: [['Waive', 'Mark paid'], ['Mark paid']], book: true, drop: true },
   'one with a late fee': { over: { ...minor, ...fee(37.5, {}, ['late_cancellation']) }, tasks: ['$37.50 owed / Late cancel fee'], todo: [['Waive', 'Mark paid'], ['Mark paid']], book: true, drop: true },
@@ -135,7 +135,8 @@ describe.each(PLACES)('what is in it: %s', (place) => {
       expect(menuButtons()).toEqual([
         ...(manager ? todo[0] : writer ? todo[1] : []),
         'Call', 'Text', 'Email',
-        ...when(writer && mayBook && !onPage(place), 'Book a lesson'),
+        // On their page Book has a button, until "Finish program" is there.
+        ...when(writer && mayBook && (!onPage(place) || over.nextStep === 'finish'), 'Book a lesson'),
         ...when(writer, 'Edit contact info'),
         ...when(writer, 'Full record'),
         ...when(writer && noShow, 'No-show follow-up'),
@@ -337,7 +338,7 @@ const everything = (over: object = {}) =>
   row('Sam Student', { ...minor, ...fee(50), ...btw(3, 3), canDelete: true, noShowAlert: { notificationId: 'n-1', date: '2026-12-14' }, ...over });
 /** What each opens, and what closes that again. */
 const OPENS: [string, string | RegExp][] = [
-  ['Mark complete', 'Mark Sam Student complete?'],
+  ['Finish program', "Finish Sam Student's program?"],
   ['Waive', 'Record, progress: Sam Student'],
   ['Mark paid', 'Mark fees paid'],
   ['Edit contact info', 'Edit contact and address'],
@@ -445,10 +446,11 @@ describe('opening and closing', () => {
     // Not where the run before it pressed last.
     const at = width / 2;
     await openIn('Cards', everything());
-    const it = menuButton('Mark complete');
+    const it = menuButton('Finish program');
     // The second tap lands on what is there by then: here, the button that would do it.
     await act(async () => { fireEvent.click(it, { detail: 1, clientX: at, clientY: 300 }); });
-    const confirm = within(await dialog('Mark Sam Student complete?')).getByRole('button', { name: 'Confirm complete' });
+    const confirm = within(await dialog("Finish Sam Student's program?")).getByRole('button', { name: 'Finish program' });
+    await screen.findByTestId('follows');
     await act(async () => { fireEvent.click(confirm, { detail: 2, clientX: at, clientY: 300 }); });
     // An iPhone doesn't count them.
     await act(async () => { fireEvent.click(confirm, { detail: 1, clientX: at + 3, clientY: 301 }); });

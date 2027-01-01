@@ -5,6 +5,7 @@ import type { Lesson } from '@/types';
 import { isOffice } from '@/components/layout/nav';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTenant } from '@/contexts/TenantContext';
+import { studentName } from '@/utils/studentCards';
 import { isToFollowUp } from '@/utils/studentStatus';
 import { addCalendarDays, parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { needsTurning18Alert } from '@/utils/turning18';
@@ -46,10 +47,10 @@ export function useDismissNoShow() {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** "Ava Mitchell, Marcus Lee and 3 more". */
-function names(all: string[]): string {
-  if (all.length <= 2) return all.join(', ');
-  return `${all[0]}, ${all[1]} and ${all.length - 2} more`;
+/** "Ava Mitchell, Marcus Lee and 3 more". `total`: when not everybody was loaded. */
+function names(all: string[], total = all.length): string {
+  if (total <= 2) return all.slice(0, 2).join(', ');
+  return `${all[0]}, ${all[1]} and ${total - 2} more`;
 }
 
 /**
@@ -73,6 +74,12 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
     queryFn: () => approvalsApi.summary(),
     staleTime: 30_000,
     enabled: office,
+  });
+  // By the server's rule, and its number: the first two names are enough (§108).
+  const ready = useQuery({
+    queryKey: ['students', 'to-finish', today],
+    queryFn: () => studentsApi.getOverview({ status: 'active', step: 'finish' }, 1, 2),
+    enabled: office && today !== null,
   });
   const held = useQuery({
     queryKey: ['certificate-stock', 'held-too-long'],
@@ -138,6 +145,17 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
     urgent: expired.length > 0,
   };
   if (expired.length > 0) rows.push(licenseRow);
+
+  const toFinish = office ? (ready.data?.pagination?.total ?? 0) : 0;
+  if (ready.data && toFinish > 0) {
+    rows.push({
+      key: 'finish',
+      title: `${count(toFinish, 'student', 'students')} ready to finish`,
+      detail: names(ready.data.data.map(studentName), toFinish),
+      button: 'Open',
+      ...(toFinish === 1 ? { to: `/students/${ready.data.data[0].id}` } : { to: '/students', state: { filter: 'to_finish' } }),
+    });
+  }
 
   const waiting = approvals.data?.waiting ?? 0;
   const mine = approvals.data?.myPending ?? 0;
@@ -209,7 +227,7 @@ export function useNeedsYou(today: string | null, lessonsQuery: UseQueryResult<{
   }
 
   // Follow-ups come from the lessons, so without them this list isn't whole.
-  const all = [lessonsQuery, students, payments, noShows, licenses, approvals, held];
+  const all = [lessonsQuery, students, payments, noShows, licenses, approvals, held, ready];
   return {
     rows,
     // isLoading is false for a read this role never makes.

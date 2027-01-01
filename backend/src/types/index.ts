@@ -569,7 +569,9 @@ export interface StudentBalance {
 
 // The Students page (GET /students/overview, docs/ARCHITECTURE.md §108).
 export type StudentNextStep = 'call' | 'pay' | 'book' | 'add' | 'finish';
-export type StudentGroup = 'next' | 'track' | 'quiet';
+// 'finish': the next step is to finish a program. Only the office hears it; for anyone else
+// such a student is in 'next' (studentOverviewService).
+export type StudentGroup = 'finish' | 'next' | 'track' | 'quiet';
 
 /** Why: a code and its numbers. The frontend writes the words. */
 export type StudentNextStepReason =
@@ -617,6 +619,28 @@ export interface StudentStepFields {
   // Whether deleteStudent would delete them (§126). Owner and admin only:
   // for anyone else the field isn't there.
   canDelete?: boolean;
+  // Of one student only (GET /students/:id/overview), and only for who may finish a program.
+  finishing?: FinishingProgram[];
+}
+
+/** What follows when this open program is finished now (§108, "The question before it is done"). */
+export interface FinishingProgram {
+  enrollmentId: string;
+  /** Where the student stands afterwards. */
+  lifecycle: StudentLifecycleStatus;
+  /** Another program that is still open then. */
+  otherOpen: ProgramType | null;
+  /** The program then waits for its certificate (§13). */
+  certificateNext: boolean;
+}
+
+/** A student whom marking a lesson completed left ready to finish behind the wheel: `ready` beside `data` in that answer, for the office. */
+export interface ReadyToFinish {
+  studentId: string;
+  firstName: string;
+  fullName: string;
+  enrollmentId: string;
+  hoursRequired: number;
 }
 
 export interface StudentOverviewCounts {
@@ -625,6 +649,8 @@ export interface StudentOverviewCounts {
   // null: this role sees no money.
   toPay: number | null;
   followUp: number;
+  // null: this role finishes no program.
+  toFinish: number | null;
   groups: Record<StudentGroup, number>;
 }
 

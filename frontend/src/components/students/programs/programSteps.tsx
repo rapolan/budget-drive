@@ -11,6 +11,8 @@ import { useSendOnce } from '@/hooks/useSendOnce';
 import type { Enrollment } from '@/types';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import type { ShortHours } from '@/utils/drivingHours';
+import { FINISH, finishTitle } from '@/utils/finishWords';
+import { refreshAfterFinish } from '@/utils/refreshAfterFinish';
 
 /**
  * The steps before something changes in a program (docs/ARCHITECTURE.md §135).
@@ -29,12 +31,12 @@ export interface BirthDate {
   go: () => void;
 }
 export const noBirthDate = (error: unknown) => apiErrorCode(error) === 'DOB_REQUIRED';
-export const BirthDateMissing: React.FC<{ birthDate: BirthDate }> = ({ birthDate }) => (
+export const BirthDateMissing: React.FC<{ birthDate?: BirthDate }> = ({ birthDate }) => (
   <div role="alert" className="flex items-start gap-2 rounded-xl border border-status-warning-border bg-status-warning-bg p-3 text-status-warning-text">
     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
     <div className="min-w-0">
       <p>Add this student&apos;s date of birth to continue.</p>
-      <Button variant="ghost" className="-ml-4 !text-status-warning-text underline" onClick={birthDate.go}>{birthDate.label}</Button>
+      {birthDate && <Button variant="ghost" className="-ml-4 !text-status-warning-text underline" onClick={birthDate.go}>{birthDate.label}</Button>}
     </div>
   </div>
 );
@@ -67,13 +69,13 @@ interface StepProps {
 
 /** No reason here. Completing can lead to a certificate, and is on the record. */
 export const CompleteStep: React.FC<StepProps & { name: string; short: ShortHours | null; birthDate: BirthDate }> = ({ enrollment, name, short, birthDate, onClose }) => {
-  const changed = useProgramsChanged();
+  const queryClient = useQueryClient();
   const { celebrate } = useBadgeMoment();
   const sendOnce = useSendOnce();
   const complete = useMutation({
     mutationFn: () => enrollmentsApi.complete(enrollment.id),
     onSuccess: (answer) => {
-      changed();
+      void refreshAfterFinish(queryClient);
       onClose();
       celebrate(answer);
     },
@@ -82,12 +84,12 @@ export const CompleteStep: React.FC<StepProps & { name: string; short: ShortHour
   return (
     <Step tone="done" label="Mark completed">
       {short && <ShortHoursWarning short={short} />}
-      <p>Mark {name} complete?</p>
+      <p>{finishTitle(name)}</p>
       {complete.isError && (noBirthDate(complete.error) ? <BirthDateMissing birthDate={birthDate} /> : <Failed>{apiErrorMessage(complete.error, "This didn't save. Try again.")}</Failed>)}
       <Buttons>
         <Button variant="secondary" disabled={complete.isPending} onClick={onClose}>Cancel</Button>
         <Button disabled={complete.isPending} onClick={() => sendOnce(() => complete.mutateAsync())}>
-          {complete.isPending ? 'Saving...' : (short?.button ?? 'Confirm complete')}
+          {complete.isPending ? 'Saving...' : (short?.button ?? FINISH)}
         </Button>
       </Buttons>
     </Step>

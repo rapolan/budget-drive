@@ -11,6 +11,7 @@ import * as lessonNoteVersions from '../services/lessonNoteVersions';
 import type { NoteRemovalReason } from '../services/lessonNoteVersions';
 import * as pageNumbersService from '../services/pageNumbersService';
 import { badgesEarnedByLesson } from '../services/studentBadgeService';
+import { readyToFinish } from '../services/studentOverviewService';
 import * as studentService from '../services/studentService';
 import { getStandingOf, lessonHasContact } from '../services/instructorStudents';
 import type { Lesson } from '../types';
@@ -536,10 +537,13 @@ export const completeLesson = asyncHandler(async (req: Request, res: Response) =
   }
 
   const badges = changed ? await badgesEarnedByLesson(tenantId, lesson) : [];
+  // Only the office finishes a program (§108).
+  const ready = changed && !isInstructor ? await readyToFinish(tenantId, [lesson.studentId]) : [];
   const { lesson: shown, contact } = await markedForCaller(req, lesson, before.studentId);
   res.json({
     success: true,
     data: shown,
+    ...(ready.length > 0 && { ready }),
     ...(badges.length > 0 && { badges: contact ? badges : badges.map((badge) => ({ ...badge, textTo: null })) }),
     message: 'Lesson marked as completed',
   });

@@ -58,7 +58,7 @@ export function closeOutUnavailableReasonFor(facts: CloseOutAvailabilityFacts): 
  * same rule in SQL - dropBalanceRealDb.integration.test.ts ("lifecycle
  * filter") proves they agree on every status.
  */
-export function studentLifecycleFor(facts: CloseOutAvailabilityFacts): StudentLifecycleStatus {
+export function studentLifecycleFor(facts: Omit<CloseOutAvailabilityFacts, 'hasCloseOut' | 'hasMoneyRecords'>): StudentLifecycleStatus {
   if (facts.archived) return 'archived';
   if (facts.hasActive) return 'active';
   if (facts.hasOpenWithdrawn) return 'dropped';

@@ -15,6 +15,7 @@ import { SmartBookingForm, type BookingStart } from '@/components/scheduling/Sma
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
+import { FinishWindow } from '@/components/students/finish/FinishWindow';
 import type { MenuRow, MenuTask, StudentMenuContent } from '@/components/students/menu/StudentMenu';
 import { ProgramsWindow } from '@/components/students/programs/ProgramsWindow';
 import { StudentModal, type GuardianPrefill } from '@/components/students/StudentModal';
@@ -23,11 +24,10 @@ import { useBackCloses } from '@/hooks/useBackCloses';
 import { useSchoolClock } from '@/hooks/useSchoolClock';
 import { useToast } from '@/hooks/useToast';
 import type { Guardian, Lesson, LinkedStudent, OtherSchoolHours, Student } from '@/types';
-import { shortHours } from '@/utils/drivingHours';
+import { FINISH } from '@/utils/finishWords';
 import { focusedOnStart } from '@/utils/startOfPage';
 import { cardView, completable, completedWords, dollars, feeKindWords, studentName, type CardView, type Viewer } from '@/utils/studentCards';
 import { CallPanel } from './CallPanel';
-import { FinishDialog } from './FinishDialog';
 import { HoursElsewhereSheet } from './HoursElsewhereSheet';
 import { RemoveHoursDialog } from './RemoveHoursDialog';
 
@@ -39,13 +39,15 @@ export type Panel =
   | { kind: 'call'; student: OverviewStudent; followUp: boolean }
   | { kind: 'pay' | 'fees' | 'drop' | 'delete' | 'payments' | 'refund' | 'writeOff'; student: Student }
   | { kind: 'programs'; student: Student }
-  | { kind: 'finish'; student: Student; enrollmentId: string; program?: string }
+  | { kind: 'finish'; student: Student; enrollmentId: string }
   | { kind: 'addHours'; student: OverviewStudent; enrollmentId: string }
   | { kind: 'removeHours'; student: OverviewStudent; enrollmentId: string; entry: OtherSchoolHours }
   | { kind: 'book'; student: Student; start: BookingStart }
   | { kind: 'lesson'; student: Student; lesson: Lesson }
   | { kind: 'mark'; student: Student; request: MarkRequest };
 
+/** Where the hours are done it is the same word as on the other buttons; for an adult and for driver education it is what it was. */
+const finishLabel = (student: OverviewStudent, key: string) => (key === 'complete-btw' && student.progress?.track === 'hours' ? FINISH : 'Mark complete');
 const isArchived = (student: OverviewStudent) => Boolean(student.archivedAt) || student.lifecycleStatus === 'archived';
 
 interface Options {
@@ -179,9 +181,8 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         if (student.reason?.code === 'no_guardian') return openPart(student, 'contact', { addGuardian: true });
         return show({ kind: 'programs', student });
       case 'finish': {
-        const done = student.reason?.code === 'class_done' ? 'de' : 'btw';
-        const item = finishItems(student).find((i) => i.key === `complete-${done}`);
-        return item && show({ kind: 'finish', student, enrollmentId: item.enrollmentId, program: item.program });
+        const program = student.reason?.code === 'class_done' ? student.deEnrollment : student.activeEnrollment;
+        return program && show({ kind: 'finish', student, enrollmentId: program.id });
       }
     }
   };
@@ -189,15 +190,15 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
   /**
    * The "…" menu (§126): what needs doing, what can be done, and leaving. `page`: on their
    * own page or beside the list, where Book has a button and the record knows whether it
-   * can be archived. In a list both are left to the menu.
+   * can be archived; `onBook` when that button is "Finish program" now. In a list both are left to the menu.
    */
-  const menuFor = (student: OverviewStudent, view: CardView, page?: { mayArchive: boolean }): StudentMenuContent => {
+  const menuFor = (student: OverviewStudent, view: CardView, page?: { mayArchive: boolean; onBook?: () => void }): StudentMenuContent => {
     const programs = canWrite ? finishItems(student) : [];
     const tasks: MenuTask[] = programs.map(({ enrollmentId, program, key }) => ({
       key,
       tone: 'done',
       ...completedWords(student, key === 'complete-btw' ? 'btw' : 'de'),
-      buttons: [{ label: 'Mark complete', name: programs.length > 1 ? `Mark complete, ${program}` : undefined, run: () => show({ kind: 'finish', student, enrollmentId, program }) }],
+      buttons: [{ label: finishLabel(student, key), name: programs.length > 1 ? `${finishLabel(student, key)}, ${program}` : undefined, run: () => show({ kind: 'finish', student, enrollmentId }) }],
     }));
     if (student.hasOutstandingFee && canWrite && viewer.canSeeMoney) {
       tasks.push({
@@ -218,6 +219,7 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     const actions: MenuRow[] = [];
     if (edit) {
       if (mayBook) actions.push({ key: 'book', label: 'Book a lesson', icon: Calendar, run: () => bookLesson(student, null) });
+      else if (page?.onBook) actions.push({ key: 'book', label: 'Book a lesson', icon: Calendar, run: page.onBook });
       actions.push({ key: 'edit', label: 'Edit contact info', icon: PenLine, run: edit });
       // All of the record at once, with what no panel has.
       actions.push({ key: 'record', label: 'Full record', icon: ClipboardList, run: () => openRecord(student) });
@@ -242,7 +244,6 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
     success(words);
     close();
   };
-  const finishing = panel?.kind === 'finish' ? (findNow(panel.student.id) ?? panel.student) : null;
   const dialogs = (
     <>
       {record && (
@@ -319,15 +320,15 @@ export function useStudentForms({ pageRef, today, viewer, findNow, onOpenStudent
         <ProgramsWindow student={findNow(panel.student.id) ?? panel.student} viewer={viewer} fallbackRef={pageRef} onClose={close} onBirthDate={() => openPart(panel.student, 'permit')} />
       )}
       {panel?.kind === 'finish' && (
-        <FinishDialog
-          name={panel.student.fullName}
+        <FinishWindow
+          studentId={panel.student.id}
+          name={studentName(panel.student)}
           enrollmentId={panel.enrollmentId}
-          program={panel.program}
-          short={panel.enrollmentId === finishing!.activeEnrollment?.id ? shortHours(finishing!.progress, finishing!, today) : null}
+          onBirthDate={() => openPart(panel.student, 'permit')}
           fallbackRef={pageRef}
           onClose={close}
           onDone={() => {
-            setAnnouncement(`${panel.student.fullName} marked complete`);
+            setAnnouncement(`${studentName(panel.student)}'s program is finished`);
             close();
           }}
         />

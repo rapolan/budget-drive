@@ -83,8 +83,8 @@ describe('in Lessons', () => {
   it.each([
     ['1 lesson and 2 hours', withHours(1, 2), '1 lesson done here, 1 to go'],
     ['none here', withHours(0, 2), 'No lessons here yet, 2 to go'],
-    ['two here, done', { ...finish(), ...withHours(2, 2) }, '2 lessons done here, all hours done'],
-    ['all of it elsewhere', { ...finish(), ...withHours(0, 6) }, 'No lessons here yet, all hours done'],
+    ['two here, done', { ...finish(), ...withHours(2, 2) }, '2 lessons done here'],
+    ['all of it elsewhere', { ...finish(), ...withHours(0, 6) }, 'No lessons here yet'],
     ['without them, as always', btw(1, 3), '1 lesson done, 2 to go'],
     ['none, and none here', btw(0, 3), 'No lessons yet, 3 to go'],
   ])('the words: %s', async (_what, over, words) => {

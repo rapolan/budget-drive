@@ -20,6 +20,8 @@ interface LessonsPartProps {
   parts: StudentParts;
   clock: SchoolClock & { today: string };
   canWrite: boolean;
+  /** "3 lessons done": how many there were, as only the last one is here. null: none are counted. */
+  counted: string | null;
   /** Every lesson there was, newest first. */
   all: boolean;
   /** The lesson whose "Reschedule" is already somewhere else beside the list (§115). */
@@ -50,7 +52,7 @@ const Row: React.FC<{ mark: React.ReactNode; title: string; children: React.Reac
 );
 
 /** What was, what is booked, and which planned lesson isn't. */
-export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock, canWrite, all, movedElsewhere, onReschedule, onMark, onBook, onAddHours, onRemoveHours }) => {
+export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock, canWrite, counted, all, movedElsewhere, onReschedule, onMark, onBook, onAddHours, onRemoveHours }) => {
   const { today } = clock;
   const isOver = (lesson: Lesson) => lesson.status === 'scheduled' && !canReschedule(lesson, clock);
 
@@ -115,6 +117,7 @@ export const LessonsPart: React.FC<LessonsPartProps> = ({ student, parts, clock,
 
   return (
     <>
+      {counted && <p data-testid="lessons" className="break-words pb-1 text-sm leading-5 text-tx-secondary">{counted}</p>}
       {/* The ring counts them: never silently absent here. */}
       {Boolean(student.progress?.hoursElsewhere) && !parts.enrollments.data && <PartView part={parts.enrollments} what="The hours from another school">{() => null}</PartView>}
       <PartView part={parts.lessons} what="The lessons" lines={4}>

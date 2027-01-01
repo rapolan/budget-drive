@@ -239,6 +239,15 @@ export interface BadgesEarned {
   textTo: { who: 'student' | 'guardian'; firstName: string | null; phone: string } | null;
 }
 
+/** Whom marking a lesson completed left ready to finish behind the wheel, by the server's rule (§108): `ready` beside `data`, for the office only. */
+export interface ReadyToFinish {
+  studentId: string;
+  firstName: string;
+  fullName: string;
+  enrollmentId: string;
+  hoursRequired: number;
+}
+
 // A student as an INSTRUCTOR sees one (§72) - the backend's whitelist
 // (backend/src/utils/instructorStudentView.ts), for the students they teach
 // or taught in the last 12 months (§28) only. No email, date of birth, home address (unless it is the pickup),
@@ -1155,9 +1164,12 @@ export interface ApiResponse<T> {
   message?: string;
 }
 
-/** The answer of an action that can earn a badge (docs/ARCHITECTURE.md §122). */
+/** The answer of an action that can earn a badge, and leave somebody ready to finish (docs/ARCHITECTURE.md §122). */
 export interface CanEarnBadges<T> extends ApiResponse<T> {
   badges?: BadgesEarned[];
+  ready?: ReadyToFinish[];
+  /** Of finishing a program: it was finished before, and nothing was saved now. */
+  alreadyComplete?: boolean;
 }
 
 export interface PaginatedResponse<T> {

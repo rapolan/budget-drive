@@ -12,6 +12,8 @@
 
 import { query } from '../config/database';
 import type {
+  FinishingProgram,
+  ReadyToFinish,
   Student,
   StudentGroup,
   StudentLifecycleStatus,
@@ -26,7 +28,7 @@ import { isUpcomingSql } from '../utils/upcomingLessons';
 import { dateOnly } from '../utils/instructorStudentView';
 import { contactedLately, LessonFacts, NextCall, nextCallOf, NextStepFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
 import { poolQueryable } from './balanceService';
-import { studentLifecycleSql } from './closeOutRecords';
+import { studentLifecycleFor, studentLifecycleSql } from './closeOutRecords';
 import { getStudentsWithActiveNoShowAlert } from './dashboardService';
 import { loadDeleteBlockers } from './studentDeleteRule';
 import { calculateAge } from './studentProgressService';
@@ -37,12 +39,12 @@ import { getTenantSettings } from './tenantService';
 const logger = createLogger('StudentOverviewService');
 
 export const OVERVIEW_STATUSES = ['active', 'dropped', 'completed', 'archived'] as const;
-export const OVERVIEW_STEPS = ['book', 'pay', 'call'] as const;
+export const OVERVIEW_STEPS = ['finish', 'book', 'pay', 'call'] as const;
 export const OVERVIEW_PROGRAMS = ['btw', 'de'] as const;
 export const OVERVIEW_SORTS = ['next_step', 'name', 'newest', 'oldest', 'last_lesson', 'progress'] as const;
 /** The lists other pages link to. */
 export const OVERVIEW_ONLY = ['no_show', 'turning_18', 'needs_guardian'] as const;
-export const OVERVIEW_GROUPS = ['next', 'track', 'quiet'] as const;
+export const OVERVIEW_GROUPS = ['finish', 'next', 'track', 'quiet'] as const;
 
 export interface OverviewFilters {
   /** Left out: active, or with `only` every student that list is about. */
@@ -255,6 +257,7 @@ const STEP_ORDER = ['book', 'pay', 'add', 'finish'];
 /** Where a student stands in the default order; lower comes first. */
 function rank({ step }: Entry): number {
   if (!step) return 8;
+  if (step.group === 'finish') return -1;
   if (step.group === 'quiet') return 7;
   if (!step.nextStep) return 6;
   if (step.attention) return step.nextStep === 'call' ? 0 : 1;
@@ -265,7 +268,7 @@ const SORTS: Record<OverviewFilters['sort'], (a: Entry, b: Entry) => number> = {
   next_step: (a, b) => {
     const at = rank(a);
     if (at !== rank(b)) return at - rank(b);
-    if (at <= 1) return byDay(a.step!.since, b.step!.since) || byName(a, b);
+    if (at === 0 || at === 1) return byDay(a.step!.since, b.step!.since) || byName(a, b);
     if (at === 6) {
       const start = (e: Entry) => e.nextLesson && `${e.nextLesson.date} ${e.nextLesson.startTime}`;
       return byDay(start(a), start(b)) || byName(a, b);
@@ -284,10 +287,13 @@ const SORTS: Record<OverviewFilters['sort'], (a: Entry, b: Entry) => number> = {
  * asks. They get their own students only, and nothing in the answer comes
  * from money, birth dates or guardians - what §72 hides from them.
  * `mayDelete`: an owner or admin asks, and only they hear who can be deleted.
+ * `mayFinish`: the office asks. For anyone else a student ready to finish is one
+ * of "Next step", as they always were: no group, no count and no filter of it.
  */
 interface OverviewViewer {
   instructor?: { instructorId: string | undefined };
   mayDelete?: boolean;
+  mayFinish?: boolean;
 }
 
 /** `canDelete` of these students (§126), or nothing for who may not delete. */
@@ -298,7 +304,7 @@ async function loadCanDelete(tenantId: string, { mayDelete }: OverviewViewer, st
 }
 
 /** What the rule looks at: of the whole school, or of one student. */
-async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, studentId?: string) {
+async function loadStepFacts(tenantId: string, { instructor, mayFinish }: OverviewViewer, studentId?: string) {
   const settings = await getTenantSettings(tenantId);
   const timezone = resolveTenantTimezone(settings?.timezone);
   const today = tenantToday(timezone);
@@ -352,7 +358,9 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
   const stepOf = (student: Student): StepNow | undefined => {
     const now = factsOf(student);
     if (!now) return undefined;
-    return { ...nextStepFor(now), contactedOn: contactedLately(now) ? tenantToday(timezone, new Date(now.lastContactedAt!)) : null };
+    const step = nextStepFor(now);
+    const group = step.group === 'finish' && !mayFinish ? 'next' : step.group;
+    return { ...step, group, contactedOn: contactedLately(now) ? tenantToday(timezone, new Date(now.lastContactedAt!)) : null };
   };
   /** When they are to call again if nothing else happens (§108). */
   const nextCall = (student: Student): NextCall | null => {
@@ -385,7 +393,7 @@ async function loadStepFacts(tenantId: string, { instructor }: OverviewViewer, s
     ...(!instructor && { contactedOn: step?.contactedOn ?? null }),
   });
 
-  return { timezone, lessonFacts, alertOf, stepOf, nextCall, nextLessonOf, fieldsOf };
+  return { timezone, certificates: settings?.enableCertificates === true, lessonFacts, alertOf, stepOf, nextCall, nextLessonOf, fieldsOf };
 }
 
 /** An instructor's Students (§28), or the school's. The standings only for an instructor. */
@@ -411,12 +419,81 @@ export async function getOverviewOfStudent(
   const { students, standings } = await loadStudents(tenantId, viewer, { ids: [studentId] });
   const student = students.find((s) => s.id === studentId);
   if (!student) return null;
-  const [{ stepOf, fieldsOf }, canDeleteOf] = await Promise.all([
+  const [{ timezone, certificates, stepOf, fieldsOf }, canDeleteOf] = await Promise.all([
     loadStepFacts(tenantId, viewer, studentId),
     loadCanDelete(tenantId, viewer, [studentId]),
   ]);
-  return { student, step: { ...fieldsOf(studentId, stepOf(student)), ...canDeleteOf(studentId) }, standings };
+  const finishing = viewer.mayFinish && { finishing: await loadFinishing(tenantId, student, timezone, certificates) };
+  return { student, step: { ...fieldsOf(studentId, stepOf(student)), ...canDeleteOf(studentId), ...finishing }, standings };
 }
+
+/**
+ * What finishing each open program would lead to, for the question before it (§108).
+ * Where the student stands then is the one rule of closeOutRecords; the certificate is
+ * next exactly when the program would be on a list of Certificates (§13), and not with
+ * fewer hours than the DMV asks for.
+ */
+async function loadFinishing(tenantId: string, student: Student, timezone: string, certificates: boolean): Promise<FinishingProgram[]> {
+  const { rows } = await query(
+    `SELECT e.id, e.program_type, e.status, e.completed IS TRUE AS completed, e.de_delivery_mode,
+            EXISTS (SELECT 1 FROM certificates c
+                     WHERE c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued') AS has_certificate
+       FROM enrollments e
+      WHERE e.tenant_id = $1 AND e.student_id = $2
+      ORDER BY e.enrollment_date, e.id`,
+    [tenantId, student.id]
+  );
+  const age = calculateAge(student.dateOfBirth, timezone);
+  const isOpen = (e: (typeof rows)[number]) => e.status === 'active' && !e.completed;
+  return rows.filter(isOpen).map((program) => {
+    const others = rows.filter((e) => e !== program);
+    const { progress } = student;
+    const short = progress?.track === 'hours' && progress.percentComplete < 100;
+    const wanted = program.program_type === 'driver_education' ? program.de_delivery_mode !== null : (age === null || age < 18) && !short;
+    return {
+      enrollmentId: program.id,
+      lifecycle: studentLifecycleFor({
+        archived: Boolean(student.archivedAt),
+        hasActive: others.some((e) => e.status === 'active'),
+        hasOpenWithdrawn: others.some((e) => e.status === 'withdrawn' && !e.completed),
+        hasCompleted: true,
+      }),
+      otherOpen: others.find(isOpen)?.program_type ?? null,
+      certificateNext: certificates && !program.has_certificate && wanted,
+    };
+  });
+}
+
+/**
+ * Of these students, who is ready to finish behind the wheel now, by the rule of the
+ * page: for the office that just marked their lesson completed (§108). It comes after
+ * the save and never fails it.
+ */
+export async function readyToFinish(tenantId: string, studentIds: string[]): Promise<ReadyToFinish[]> {
+  const ids = [...new Set(studentIds)];
+  if (ids.length === 0) return [];
+  try {
+    const students = await stepReads.students(tenantId, { ids });
+    const { stepOf } = await loadStepFacts(tenantId, { mayFinish: true }, ids.length === 1 ? ids[0] : undefined);
+    return ids.flatMap((id) => {
+      const student = students.find((s) => s.id === id);
+      if (!student?.activeEnrollment || stepOf(student)?.reason?.code !== 'lessons_done') return [];
+      return [{
+        studentId: id,
+        firstName: student.firstName?.trim() || student.fullName,
+        fullName: student.fullName,
+        enrollmentId: student.activeEnrollment.id,
+        hoursRequired: Number(student.activeEnrollment.hoursRequired),
+      }];
+    });
+  } catch (error) {
+    logger.warn('Who is ready to finish could not be worked out (non-blocking)', { tenantId, error: error instanceof Error ? error.message : 'Unknown error' });
+    return [];
+  }
+}
+
+/** As an object, so that a test can make it fail. */
+export const stepReads = { students: getStudentsForOverview };
 
 /**
  * Is the student still to call, and if not, when again (§108)? By the rule of
@@ -488,7 +565,7 @@ export async function getStudentOverview(
   if (only === 'needs_guardian') entries = instructor ? [] : entries.filter((e) => e.student!.needsGuardian === true);
   if (stepFilter) entries = entries.filter((e) => e.step?.fits[stepFilter]);
 
-  const groups: Record<StudentGroup, number> = { next: 0, track: 0, quiet: 0 };
+  const groups: Record<StudentGroup, number> = { finish: 0, next: 0, track: 0, quiet: 0 };
   for (const e of entries) if (e.step) groups[e.step.group]++;
   if (group) entries = entries.filter((e) => e.step?.group === group);
 
@@ -524,6 +601,7 @@ export async function getStudentOverview(
       toBook: active.filter((e) => e.step!.fits.book).length,
       toPay: instructor ? null : active.filter((e) => e.step!.fits.pay).length,
       followUp: active.filter((e) => e.step!.fits.call).length,
+      toFinish: viewer.mayFinish ? active.filter((e) => e.step!.fits.finish).length : null,
       groups,
     },
   };

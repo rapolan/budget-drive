@@ -169,11 +169,11 @@ test('a double tap opens one panel and presses nothing in it', async ({ browser 
   const wrote: string[] = [];
   page.on('request', (r) => { if (r.method() !== 'GET') wrote.push(r.url()); });
   await openMenu(page, 'Max Alldone');
-  const at = (await menu(page).getByRole('button', { name: 'Mark complete' }).boundingBox())!;
+  const at = (await menu(page).getByRole('button', { name: 'Finish program' }).boundingBox())!;
   for (let i = 0; i < 2; i++) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
   await page.waitForTimeout(500);
   await expect(page.getByRole('dialog')).toHaveCount(1);
-  await expect(page.getByRole('dialog', { name: 'Mark Max Alldone complete?' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: "Finish Max Alldone's program?" })).toBeVisible();
   expect(wrote).toEqual([]);
   await page.close();
 });

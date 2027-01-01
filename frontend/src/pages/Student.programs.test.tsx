@@ -119,7 +119,7 @@ describe('the steps', () => {
     expect(screen.getByTestId('short-hours')).toHaveTextContent('Mia has 2 of 6 driving hours.');
     expect(screen.getByTestId('short-hours')).toHaveTextContent("A minor can't get the DMV certificate before 6 hours.");
     await act(async () => {
-      const yes = within(window_()).getByRole('button', { name: 'Complete with 2 of 6 hours' });
+      const yes = within(window_()).getByRole('button', { name: 'Finish with 2 of 6 hours' });
       yes.click();
       yes.click();
     });
@@ -176,7 +176,7 @@ describe('the steps', () => {
     school.fail['GET /enrollments/btw-1/withdrawal-transcript'] = 400;
     await open([training()], { dateOfBirth: null });
     await press(what);
-    if (what === 'Mark completed') await press(/^Complete with|^Confirm complete/);
+    if (what === 'Mark completed') await press(/^Finish with|^Finish program/);
     expect(await within(window_()).findByText("Add this student's date of birth to continue.")).toBeInTheDocument();
     await press('Add the date of birth');
     expect(await screen.findByRole('dialog', { name: 'Edit permit and DMV' })).toBeInTheDocument();

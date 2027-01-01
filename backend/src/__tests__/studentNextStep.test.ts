@@ -26,7 +26,7 @@ const facts = (over: Partial<Omit<NextStepFacts, 'lessons'>> = {}, lessons: Part
   lessons: { ...NO_LESSONS, total: 3, lastPast: TODAY, lastCompleted: TODAY, ...lessons },
 });
 const short = { btw: { status: 'active', completed: false, enrollmentDate: plus(TODAY, -300), hoursDone: false } };
-const FINISH = { group: 'next', nextStep: 'finish', attention: false, reason: { code: 'lessons_done' }, fits: { call: false, pay: false, book: false } };
+const FINISH = { group: 'finish', nextStep: 'finish', attention: false, reason: { code: 'lessons_done' }, fits: { call: false, pay: false, book: false, finish: true } };
 
 describe('all hours done: Finish stays (§108)', () => {
   it('on each of the 400 days after the last lesson, also once the permit runs out', () => {

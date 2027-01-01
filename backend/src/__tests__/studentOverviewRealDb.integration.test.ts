@@ -147,7 +147,8 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         toBook: number;
         toPay: number | null;
         followUp: number;
-        groups: { next: number; track: number; quiet: number };
+        toFinish: number | null;
+        groups: { finish: number; next: number; track: number; quiet: number };
       };
     };
   }
@@ -465,8 +466,9 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       const all = await everyPage(big, '', 100);
       expect(counts.lifecycle).toEqual({ active: 120, dropped: 0, completed: 0, archived: 0 });
       const inGroup = (g: string) => all.filter((r) => r.group === g).length;
-      expect(counts.groups).toEqual({ next: inGroup('next'), track: inGroup('track'), quiet: inGroup('quiet') });
+      expect(counts.groups).toEqual({ finish: inGroup('finish'), next: inGroup('next'), track: inGroup('track'), quiet: inGroup('quiet') });
       for (const [step, expected] of [
+        ['finish', counts.toFinish],
         ['book', counts.toBook],
         ['pay', counts.toPay],
         ['call', counts.followUp],
@@ -483,7 +485,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       // "To pay" is any money owed, quiet students too.
       const owing = all.filter((r) => (r.balance as { owed: number }).owed > 0 || r.hasOutstandingFee);
       expect(counts.toPay).toBe(owing.length);
-      for (const group of ['next', 'track', 'quiet'] as const) {
+      for (const group of ['finish', 'next', 'track', 'quiet'] as const) {
         const filtered = await overview(big, `?group=${group}&limit=100`);
         expect(filtered.pagination.total, group).toBe(counts.groups[group]);
         expect(filtered.data.every((r) => r.group === group)).toBe(true);
@@ -509,7 +511,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     });
   });
 
-  it('the order: call, then pay, by the oldest reason; book, pay, add, finish; on track by next lesson; quiet by name', async () => {
+  it('the order: finish; call, then pay, by the oldest reason; book, pay, add; on track by next lesson; quiet by name', async () => {
     if (!TEST_DATABASE_URL) return;
     const s = await makeSchool('order');
     const put = (name: string, from: string, over: Partial<Case> = {}) => seed(s, { ...(caseNamed(from) as Case), ...over, name });
@@ -530,6 +532,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     await addLesson(s, enrollment, 2, 'scheduled', '14:00');
     const names = (await overview(s)).data.map((r) => r.fullName);
     expect(names).toEqual([
+      'Fay Finish',
       'Cal Longago',
       'Cal Recent',
       'Pia Paylong',
@@ -537,7 +540,6 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       'Bo Book',
       'Pat Later',
       'Ada Add',
-      'Fay Finish',
       'Tracy Soon',
       'Tracy Late',
       'Quinn Apple',
@@ -577,7 +579,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const de = await overview(s, '?program=de&sort=name');
     expect(de.data.map((r) => r.fullName)).toEqual(['Class Only', 'Both Programs']);
     expect(de.counts.toBook).toBe(0);
-    expect(de.counts.groups).toEqual({ next: 0, track: 2, quiet: 0 });
+    expect(de.counts.groups).toEqual({ finish: 0, next: 0, track: 2, quiet: 0 });
   });
 
   describe('dropped, completed and archived', () => {
@@ -606,7 +608,8 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         toBook: 1,
         toPay: 0,
         followUp: 0,
-        groups: { next: 0, track: 0, quiet: 0 },
+        toFinish: 0,
+        groups: { finish: 0, next: 0, track: 0, quiet: 0 },
       });
     });
 
@@ -735,7 +738,8 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         toBook: 0,
         toPay: 0,
         followUp: 0,
-        groups: { next: 0, track: 0, quiet: 0 },
+        toFinish: 0,
+        groups: { finish: 0, next: 0, track: 0, quiet: 0 },
       });
       if (tableLoadError) throw tableLoadError;
       expect(tableRows.size).toBe(nextStepCases.length);
@@ -746,14 +750,16 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
   describe('GET /students/:id/overview, one student for their own page (§111)', () => {
     const one = (s: School, id: string, role: Role = 'owner') => get(s, `/${id}/overview`, role);
 
-    it('is exactly that student’s row of GET /students/overview, whatever their situation', async () => {
+    it('is exactly that student’s row of GET /students/overview, whatever their situation, and what finishing would lead to', async () => {
       if (!TEST_DATABASE_URL) return;
       expect(tableRows.size).toBeGreaterThan(20);
       for (const row of tableRows.values()) {
         const res = await one(table, row.id);
         expect(res.status, row.fullName).toBe(200);
         expect(Object.keys(res.body).sort()).toEqual(['data', 'success']);
-        expect(res.body.data, row.fullName).toEqual(row);
+        const { finishing, ...rest } = res.body.data;
+        expect(rest, row.fullName).toEqual(row);
+        expect(Array.isArray(finishing), row.fullName).toBe(true);
       }
     }, 60_000);
 
@@ -782,12 +788,15 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
 
     it.each(['owner', 'admin', 'staff', 'viewer'] as const)('%s reads it, as in GET /students', async (role) => {
       if (!TEST_DATABASE_URL) return;
-      const [row] = tableRows.values();
+      // One with a next step that isn't finishing: who may not finish has that one under 'next' (finishStaysRealDb).
+      const row = [...tableRows.values()].find((r) => r.group === 'next')!;
       const { canDelete, ...everyones } = row;
       const res = await one(table, row.id, role);
       expect(res.status).toBe(200);
-      // Who can be deleted is for the owner and the admins (§126).
-      expect(res.body.data).toEqual(role === 'owner' || role === 'admin' ? { ...everyones, canDelete } : everyones);
+      // What finishing leads to is for who may finish, who can be deleted for the owner and the admins (§126).
+      const { finishing, ...rest } = res.body.data;
+      expect(finishing === undefined).toBe(role === 'viewer');
+      expect(rest).toEqual(role === 'owner' || role === 'admin' ? { ...everyones, canDelete } : everyones);
     });
 
     it('another school’s student, an unknown id and a deleted one are the same 404, and change nothing', async () => {

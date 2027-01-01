@@ -43,6 +43,8 @@ const start = () => ({
   payments: [] as object[],
   fees: [] as FeeFlagHistoryEntry[],
   noShows: [] as object[],
+  /** Who GET /students/overview?step=finish finds (§108). */
+  toFinish: [] as string[],
   licenses: [] as object[],
   approvals: { waiting: 0, myPending: 0 },
   held: { count: 0, days: 45, instructors: [] as object[] },
@@ -130,6 +132,13 @@ const adapter: AxiosAdapter = async (config) => {
   }
   if (call === COMPUTES) {
     return done(home.slots.map((s) => ({ ...s, startTime: '', endTime: '', vehicleId: null, duration: body?.duration, available: true })));
+  }
+  if (call === 'GET /students/overview') {
+    if (!['owner', 'admin', 'staff'].includes(home.role)) throw fail(403);
+    const found = query.step === 'finish' ? home.toFinish : [];
+    const rows = found.slice(0, Number(query.limit)).map((fullName) => ({ id: `s-${fullName}`, fullName, firstName: fullName.split(' ')[0], lastName: fullName.split(' ').slice(1).join(' ') }));
+    const answer = done(rows);
+    return { ...answer, data: { ...answer.data, pagination: { page: 1, limit: Number(query.limit), total: found.length, totalPages: 1 }, counts: { toFinish: found.length } } };
   }
   const feesOf = path.match(/^\/students\/([^/]+)\/fee-flags\/history$/);
   if (feesOf) return done(home.fees.filter((f) => f.studentId === decodeURIComponent(feesOf[1])));

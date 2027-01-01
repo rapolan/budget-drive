@@ -33,7 +33,7 @@ import { stockPermissionsFor } from '@/components/certificates/stock/stockPermis
 import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
 import { CallPanel } from '@/components/students/overview/CallPanel';
 import { FilterPanel } from '@/components/students/overview/FilterPanel';
-import { FinishDialog } from '@/components/students/overview/FinishDialog';
+import { FinishWindow } from '@/components/students/finish/FinishWindow';
 import { HoursElsewhereSheet } from '@/components/students/overview/HoursElsewhereSheet';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
@@ -71,7 +71,8 @@ const onRecord = {
 const program = (id: string, over: object) => ({ id, studentId: 's-long', programType: 'driver_training', status: 'active', enrollmentDate: '2026-12-01T00:00:00.000Z', hoursRequired: '6.00', completed: false, completionReason: null, withdrawnReason: null, externalDeCompleted: false, deDeliveryMode: null, completionDate: null, ...over });
 const record = (tab: 'details' | 'progress' | 'enrollments' | 'history') => <StudentModal student={onRecord} initialTab={tab} onClose={nothing} onBookLesson={nothing} onViewGuardian={nothing} canCloseOut canSeeMoney />;
 const earnedBy = (firstName: string, n: number) =>
-  ({ studentId: 's-long', firstName, hoursRequired: 6, badges: [{ badge: 'mile_one', how: 'first_lesson' }, { badge: 'cali_cruiser', how: 'half_hours' }, { badge: 'golden_ticket', how: 'all_hours' }].slice(0, n), textTo: { who: 'guardian', firstName: 'Featherstonehaugh', phone: '(555) 010-0008' } }) as any;
+  ({ studentId: 's-long', firstName, earned: { studentId: 's-long', firstName, hoursRequired: 6, badges: [{ badge: 'mile_one', how: 'first_lesson' }, { badge: 'cali_cruiser', how: 'half_hours' }, { badge: 'golden_ticket', how: 'all_hours' }].slice(0, n), textTo: { who: 'guardian', firstName: 'Featherstonehaugh', phone: '(555) 010-0008' } } }) as any;
+const ready = { studentId: 's-long', firstName: 'Maximiliana-Alexandra', fullName: LONG, enrollmentId: 'btw-long', hoursRequired: 6 };
 const cohort = { id: 'c-long', name: 'Winter weekend class at the National City library', capacity: 20, enrolledCount: 18, status: 'scheduled', sessions: [] } as any;
 const clock = { today: '2026-12-30', minutes: 720, now: 720 } as any;
 const none = { current: null };
@@ -87,7 +88,7 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   'edit-permit': edit('permit'),
   'edit-notes': edit('notes'),
   'hours-elsewhere': <HoursElsewhereSheet student={onRecord} enrollmentId="btw-long" today="2026-12-30" fallbackRef={none} onClose={nothing} onSaved={nothing} />,
-  finish: <FinishDialog name={LONG} enrollmentId="btw-long" program="Behind the wheel" short={{ words: ['Maximiliana-Alexandra has 3 of 6 driving hours.', "A minor can't get the DMV certificate before 6 hours."], button: 'Complete with 3 of 6 hours' }} fallbackRef={none} onClose={nothing} onDone={nothing} />,
+  finish: <FinishWindow studentId="s-long" name={LONG} enrollmentId="btw-long" fallbackRef={none} onClose={nothing} onDone={nothing} onBirthDate={nothing} />,
   call: <CallPanel student={{ ...onRecord, noShowAlert: true, nextStep: 'call' }} view={{ name: LONG, line: 'No lesson booked for three weeks', bold: 'line' } as any} today="2026-12-30" followUp canWrite fallbackRef={none} onClose={nothing} onSaved={nothing} onOpenStudent={nothing} />,
   filters: <FilterPanel filters={{ status: 'active', program: '', sort: 'name' } as any} counts={undefined} onChange={nothing} onClear={nothing} fallbackRef={none} onClose={nothing} />,
   'stock-receive': stock,
@@ -143,8 +144,10 @@ export const WINDOWS: Record<string, React.ReactElement> = {
   correction: <CorrectionDialog isOpen onClose={nothing} payment={payment} mode="request" />,
   arrangement: <PaymentArrangementDialog isOpen onClose={nothing} enrollmentId="e-long" current={{ enrollmentId: 'e-long', setAt: '2026-12-01T00:00:00.000Z', setBy: 'u', setByName: TEACHER, note: 'Pays $50 every month, the first Friday, until the balance is gone. '.repeat(4) }} />,
   'row-actions': <PaymentRowActionsSheet student={student} onClose={nothing} onAddPayment={nothing} onViewHistory={nothing} />,
-  badge: <BadgesEarnedWindow all={[earnedBy('Maximiliana-Alexandra', 2)]} onClose={nothing} />,
-  'badges-of-several': <BadgesEarnedWindow all={[earnedBy('Maximiliana-Alexandra', 3), { ...earnedBy('Bartholomew-Christopher', 1), studentId: 's-other' }]} onClose={nothing} />,
+  badge: <BadgesEarnedWindow all={[earnedBy('Maximiliana-Alexandra', 2)]} onClose={nothing} onFinish={nothing} />,
+  'badge-and-ready': <BadgesEarnedWindow all={[{ ...earnedBy('Maximiliana-Alexandra', 1), ready }]} onClose={nothing} onFinish={nothing} />,
+  'ready-to-finish': <BadgesEarnedWindow all={[{ studentId: 's-long', firstName: 'Maximiliana-Alexandra', ready }]} onClose={nothing} onFinish={nothing} />,
+  'badges-of-several': <BadgesEarnedWindow all={[{ ...earnedBy('Maximiliana-Alexandra', 3), ready }, { ...earnedBy('Bartholomew-Christopher', 1), studentId: 's-other' }]} onClose={nothing} onFinish={nothing} />,
   shortcuts: <KeyboardShortcutsHelp isOpen onClose={nothing} />,
 };
 
@@ -181,6 +184,7 @@ export const ANSWERS: Record<string, unknown> = {
   '/payments/student/many-long': Array.from({ length: 60 }, (_, i) => paid(i)),
   '/students/none-long/write-offs': [], '/students/one-long/write-offs': [], '/students/many-long/write-offs': [],
   '/students/s-long': { ...onRecord, enrollments: [{ id: 'e-long', progress: { track: 'lessons', lessonsCompleted: 1, lessonsRequired: 3 } }], paymentSummary: { totalPaid: 123456.78, outstandingBalance: 98765.43 } },
+  '/students/s-long/overview': { ...onRecord, finishing: [{ enrollmentId: 'btw-long', lifecycle: 'active', otherOpen: 'driver_education', certificateNext: true }] },
   '/students/s-long/guardians': [0, 1].map((i) => ({ id: `parent${i}-long`, firstName: 'Bartholomew-Christopher', lastName: 'Wolfeschlegelstein', email: EMAIL, phone: '(555) 010-0008', relationship: 'legal_guardian', isPrimary: i === 0 })),
   '/guardians/parent0-long/students': [], '/guardians/parent1-long/students': [],
   '/students/s-long/enrollments': [program('btw-long', {}), program('de-long', { programType: 'driver_education', status: 'completed', completed: true, completionReason: 'Finished every session of the winter weekend class', deDeliveryMode: 'classroom', completionDate: '2026-12-20', classroomAttendance: { attendedCurriculumDays: [1, 2, 3, 4], isComplete: true } })],

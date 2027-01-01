@@ -89,7 +89,7 @@ export function shortHours(progress: StudentProgress | undefined, student: Pick<
   if (!progress.hoursRequired) words.push("The required hours aren't set.");
   if (!student.dateOfBirth) words.push('The date of birth is missing.');
   else if (progress.hoursRequired && age !== null && age < 18) words.push(`A minor can't get the DMV certificate before ${hoursWords(progress.hoursRequired)}.`);
-  return { words, button: `Complete with ${hoursLine(progress)}` };
+  return { words, button: `Finish with ${hoursLine(progress)}` };
 }
 
 /**

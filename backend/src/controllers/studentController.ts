@@ -133,11 +133,12 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
   });
 });
 
-/** Who asks for the overview: only owner and admin hear who can be deleted. */
-const overviewViewer = ({ user }: Request) =>
-  user?.role === 'instructor'
-    ? { instructor: { instructorId: user.instructorId } }
-    : { mayDelete: user?.role === 'owner' || user?.role === 'admin' };
+/** Who asks for the overview: only owner and admin hear who can be deleted, only the office who is ready to finish. */
+const overviewViewer = ({ user }: Request) => {
+  if (user?.role === 'instructor') return { instructor: { instructorId: user.instructorId } };
+  const mayDelete = user?.role === 'owner' || user?.role === 'admin';
+  return { mayDelete, mayFinish: mayDelete || user?.role === 'staff' };
+};
 
 /**
  * @route   GET /api/v1/students/overview
@@ -163,11 +164,15 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
   if (isInstructor && step === 'pay') {
     throw new AppError('Access denied: money is not shown to instructors', 403);
   }
+  const viewer = overviewViewer(req);
+  if ((step === 'finish' || group === 'finish') && !viewer.mayFinish) {
+    throw new AppError('Access denied: only the office finishes a program', 403);
+  }
 
   const { rows, total, counts, standings } = await studentOverviewService.getStudentOverview(
     tenantId,
     { status, step, program, only, group, sort, page, limit },
-    overviewViewer(req)
+    viewer
   );
   const students = rows.map((r) => r.student);
   const shown = isInstructor ? await studentsForInstructor(tenantId, req.user?.instructorId, students, standings) : students;

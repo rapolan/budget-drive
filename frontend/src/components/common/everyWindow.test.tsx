@@ -38,7 +38,7 @@ import { ProgramsWindow } from '@/components/students/programs/ProgramsWindow';
 import { TRY_AGAIN } from '@/components/students/edit/useEditForm';
 import { CallPanel } from '@/components/students/overview/CallPanel';
 import { FilterPanel } from '@/components/students/overview/FilterPanel';
-import { FinishDialog } from '@/components/students/overview/FinishDialog';
+import { FinishWindow } from '@/components/students/finish/FinishWindow';
 import { HoursElsewhereSheet } from '@/components/students/overview/HoursElsewhereSheet';
 import { StudentModal } from '@/components/students/StudentModal';
 import { WriteOffDialog } from '@/components/students/WriteOffDialog';
@@ -50,7 +50,7 @@ import { AddStudentPanel } from '@/components/classroom/AddStudentPanel';
 import { ChangeRoleModal, InviteModal, RemoveUserModal } from '@/pages/TeamSettings';
 import { CertificatesPage } from '@/pages/Certificates';
 import { VehiclesPage } from '@/pages/Vehicles';
-import { enrollment, feeFlag, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
+import { enrollment, feeFlag, finish, hours, installSchool, removeSchool, row, school, TODAY, writes } from '@/test/studentsPage';
 import type { DeCohort } from '@/api/classroom';
 import type { Guardian, Instructor, Lesson, Payment, Student, Vehicle } from '@/types';
 import type { HomeLesson } from '@/utils/homeDay';
@@ -229,9 +229,16 @@ const WINDOWS: Record<string, Case> = {
     kept: () => { expect(screen.getByLabelText('School')).toHaveValue('Other School'); expect(screen.getByRole('checkbox')).toBeChecked(); },
     request: ['POST /enrollments/btw-1/other-school-hours', { schoolName: 'Other School', hours: 2, proofDate: '2026-12-01', proofKind: 'transcript', proofSeen: true }],
   },
-  'Mark complete, hours short': {
-    drawn: (close) => <FinishDialog name="Sam Student" enrollmentId="btw-1" program="Behind the wheel" short={{ words: ['Sam has 4 of 6 driving hours.'], button: 'Complete with 4 of 6 hours' }} fallbackRef={nowhere} onClose={close} onDone={close} />,
-    name: 'Mark Sam Student complete?', cancel: 'Cancel', save: 'Complete with 4 of 6 hours', says: ['Sam has 4 of 6 driving hours.', 'Program: Behind the wheel'],
+  'Finish program': {
+    before: () => { school.rows = [row('Sam Student', finish({ id: 's-sam' }))]; },
+    drawn: (close) => <FinishWindow studentId="s-sam" name="Sam Student" enrollmentId="btw-1" fallbackRef={nowhere} onClose={close} onDone={close} />,
+    name: "Finish Sam Student's program?", cancel: 'Cancel', save: 'Finish program', ready: () => screen.findByText('Behind the wheel'), says: ['6 of 6 hours, 3 lessons done', 'Sam moves from Active to Completed.'],
+    request: ['POST /enrollments/btw-1/complete', {}],
+  },
+  'Finish program, hours short': {
+    before: () => { school.rows = [row('Sam Student', { id: 's-sam', ...hours(4, 6, 2) })]; },
+    drawn: (close) => <FinishWindow studentId="s-sam" name="Sam Student" enrollmentId="btw-1" fallbackRef={nowhere} onClose={close} onDone={close} />,
+    name: "Finish Sam Student's program?", cancel: 'Cancel', save: 'Finish with 4 of 6 hours', ready: () => screen.findByText('Behind the wheel'), says: ['Sam has 4 of 6 driving hours.', 'Behind the wheel'],
     request: ['POST /enrollments/btw-1/complete', {}],
   },
   'Call a student': {
@@ -464,7 +471,7 @@ const WINDOWS: Record<string, Case> = {
     name: 'Lesson', says: ['Sam Student', 'Dana Kim', '9:00 AM to 11:00 AM'], justShows: true,
   },
   'Badges earned': {
-    drawn: (close) => <BadgesEarnedWindow all={[{ studentId: 's-sam', firstName: 'Sam', hoursRequired: 6, badges: [{ badge: 'golden_ticket', how: 'all_hours' }], textTo: { who: 'student', firstName: 'Sam', phone: '(555) 010-0001' } }]} onClose={close} />,
+    drawn: (close) => <BadgesEarnedWindow all={[{ studentId: 's-sam', firstName: 'Sam', earned: { studentId: 's-sam', firstName: 'Sam', hoursRequired: 6, badges: [{ badge: 'golden_ticket', how: 'all_hours' }], textTo: { who: 'student', firstName: 'Sam', phone: '(555) 010-0001' } } }]} onFinish={nothing} onClose={close} />,
     name: 'Lesson completed', says: ['The Golden Ticket', 'Sam finished all 6 hours.', 'Copy text', 'Text Sam'], justShows: true, cancel: 'Done',
   },
   'Mark fees paid': {

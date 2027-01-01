@@ -642,7 +642,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: certificates and completions w
 
       // The badges it earned are the one thing beside it (§122).
       expect(expectStatus(await complete(s), 200)).toEqual({ success: true, data: await e(), badges: expect.any(Array), message: 'Enrollment marked complete' });
-      expect(expectStatus(await complete(s), 200)).toEqual({ success: true, data: await e(), message: 'Already marked complete' });
+      expect(expectStatus(await complete(s), 200)).toEqual({ success: true, alreadyComplete: true, data: await e(), message: 'Already marked complete' });
       const issued = expectStatus(await issue(s), 201);
       expect(issued).toEqual({ success: true, data: await c(issued.data.id), message: 'Certificate recorded' });
       const reissued = expectStatus(await voidIt(issued.data.id, form()), 200);

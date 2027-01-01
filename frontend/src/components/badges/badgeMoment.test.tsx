@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadgeMomentProvider } from '@/contexts/BadgeMomentContext';
 import { MarkLessonDialog } from '@/components/home/MarkLessonDialog';
 import { MarkLessons } from '@/components/home/MarkLessons';
-import { FinishDialog } from '@/components/students/overview/FinishDialog';
+import { FinishWindow } from '@/components/students/finish/FinishWindow';
 import { ReviewQueuePage } from '@/pages/ReviewQueue';
 import { InstructorMyTodayPage } from '@/pages/instructor/MyToday';
-import { installSchool, removeSchool, school, setWidth, TODAY } from '@/test/studentsPage';
+import { finish, installSchool, removeSchool, row, school, setWidth, TODAY } from '@/test/studentsPage';
 import type { BadgesEarned } from '@/types';
 import { useState } from 'react';
 
@@ -135,10 +135,12 @@ describe('the window', () => {
     answer('POST /enrollments/btw-1/complete', [earned({ badges: [{ badge: 'golden_ticket', how: 'program' }], hoursRequired: null })]);
     const Finishing = () => {
       const [open, setOpen] = useState(true);
-      return open ? <FinishDialog name="Ava Mitchell" enrollmentId="btw-1" short={null} fallbackRef={nowhere} onClose={() => {}} onDone={() => setOpen(false)} /> : null;
+      return open ? <FinishWindow studentId="s-ava" name="Ava Mitchell" enrollmentId="btw-1" fallbackRef={nowhere} onClose={() => {}} onDone={() => setOpen(false)} /> : null;
     };
+    school.rows = [row('Ava Mitchell', { ...finish(), id: 's-ava' })];
     page(<Finishing />);
-    press('Confirm complete');
+    await screen.findByText('Ava moves from Active to Completed.');
+    press('Finish program');
     expect(await moment()).toHaveAccessibleName('Program completed');
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });

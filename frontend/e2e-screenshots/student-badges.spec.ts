@@ -209,8 +209,9 @@ test('several lessons one after another, on a phone: nothing in between, all of 
   }
   await page.waitForTimeout(450);
   await marking.getByRole('button', { name: 'Close' }).last().click();
-  const all = page.getByRole('dialog', { name: 'Badges earned' });
-  await expect(all.getByRole('link')).toHaveText(['Text Íñigo', 'Text Omar', 'Text Ben', 'Text Laura']);
+  const all = page.getByRole('dialog', { name: 'Lessons completed' });
+  // Laura has all her hours, and who can be finished comes first (§108).
+  await expect(all.getByRole('link')).toHaveText(['Text Laura', 'Text Íñigo', 'Text Omar', 'Text Ben']);
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await shot(page, 'moment-several-390');
   await page.goBack();
@@ -226,7 +227,7 @@ test('an adult: the Golden Ticket with the program, and "Copy text"', async ({ b
   await page.getByRole('button', { name: /^More/ }).last().click();
   await shot(page, 'menu-adult-1366');
   await page.getByRole('dialog').getByRole('button', { name: /Mark complete/ }).first().click();
-  await page.getByRole('dialog').getByRole('button', { name: /complete/i }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Finish program' }).click();
   await expect(page.getByRole('dialog', { name: 'Program completed' })).toBeVisible();
   await page.waitForTimeout(500);
   await moment(page).getByRole('button', { name: 'Copy text' }).click();

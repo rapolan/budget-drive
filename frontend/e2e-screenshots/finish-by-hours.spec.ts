@@ -92,8 +92,8 @@ for (const look of looks) {
     };
     await has('Leo Park', '4 of 6 driving hours', '2 lessons done, 1 to go', 'No lesson booked');
     await has('Mia Stone', '3 of 6 driving hours', '3 lessons done, 2 to go', 'No lesson booked');
-    await has('Noah Quist', '6 of 6 driving hours', '3 lessons done', 'All hours done');
-    await has('Olga Past', '7 driving hours', '4 lessons done', 'All hours done');
+    await has('Noah Quist', '6 of 6 driving hours', '3 lessons done', 'Ready to finish');
+    await has('Olga Past', '7 driving hours', '4 lessons done', 'Ready to finish');
     await has('Tess Twelve', '10.5 of 12 driving hours', '6 lessons done, 1 to go', 'No lesson booked');
     await has('Dana Cole', '2 lessons done', null, '2 lessons done, none booked');
     // No date of birth on file: "Add" comes first, and the hours are said all the same.
@@ -125,13 +125,12 @@ for (const look of looks) {
     // On a phone the lessons are one tap further.
     const lessons = async (on: Page) => { if (look.width === 375) await on.getByRole('button', { name: /^Lessons/ }).click(); };
     const page = await open(browser, student('Leo Park'), look);
-    await expect(page.getByRole('img', { name: '4 of 6 driving hours' })).toBeVisible();
-    await expect(page.getByTestId('who')).toHaveText('Minor, 16');
-    await expect(page.getByTestId('lessons')).toHaveText('2 lessons done, 1 to go');
+    await expect(page.getByTestId('who')).toHaveText('16 years old1 lesson to go');
     allFit(await rings(page));
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `student-${look.width}-${look.scheme}`);
     await lessons(page);
+    await expect(page.getByTestId('lessons')).toHaveText('2 lessons done, 1 to go');
     const row = page.getByRole('listitem').filter({ hasText: 'Lesson 3' });
     await expect(row).toContainText('2 more hours to book');
     await expect(row.getByRole('button', { name: 'Book lesson 3' })).toBeVisible();
@@ -142,8 +141,8 @@ for (const look of looks) {
 
     // 1.5 done and 2 booked of 6.
     const ava = await open(browser, student('Ava Reed'), look);
-    await expect(ava.getByTestId('lessons')).toHaveText('1 lesson done, 3 to go');
     await lessons(ava);
+    await expect(ava.getByTestId('lessons')).toHaveText('1 lesson done, 3 to go');
     await expect(ava.getByRole('listitem').filter({ hasText: 'Lesson 3' })).toContainText('2.5 more hours to book');
     await ava.close();
   });
@@ -152,16 +151,16 @@ for (const look of looks) {
     const page = await open(browser, student('Mia Stone'), look);
     await page.getByRole('button', { name: 'More actions for Mia Stone' }).click();
     await page.getByRole('button', { name: 'Full record' }).click();
-    const tab = (name: string) => page.getByRole('button', { name, exact: true }).last().click();
+    const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
     await tab('Progress');
     await expect(page.getByText('3 lessons done, 2 to go').last()).toBeVisible();
     await expect(page.getByText('50.0% Complete')).toBeVisible();
     await shot(page, `progress-${look.width}-${look.scheme}`);
     await tab('Enrollments');
-    await page.getByRole('button', { name: 'Mark complete', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Mark completed', exact: true }).last().click();
     const warning = page.getByTestId('short-hours');
     await expect(warning).toHaveText("Mia has 3 of 6 driving hours.A minor can't get the DMV certificate before 6 hours.");
-    const confirm = page.getByRole('button', { name: 'Complete with 3 of 6 hours' });
+    const confirm = page.getByRole('button', { name: 'Finish with 3 of 6 hours' });
     await confirm.scrollIntoViewIfNeeded();
     await warning.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
     expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { apiClient } from '@/api/client';
-import type { OverviewStudent } from '@/api/students';
+import type { FinishingProgram, OverviewStudent } from '@/api/students';
 import type { PaymentStatus } from '@/types';
 import { FollowHistory } from './FollowHistory';
 import type { HomeRole } from './homePage';
@@ -25,7 +25,7 @@ export const TENANT_NOW = {
   monthBoundaries: { start: '2026-12-01', end: '2026-12-31' },
 };
 
-type Fits = { call?: boolean; pay?: boolean; book?: boolean };
+type Fits = { finish?: boolean; call?: boolean; pay?: boolean; book?: boolean };
 /** A row as the server holds it; `fits` and `only` are what its filters look at. */
 export type Row = OverviewStudent & { fits: Fits; only?: string[] };
 
@@ -131,7 +131,7 @@ export const fee = (amount: number, over: object = {}, reasons = ['no_show']) =>
 });
 export const book = (over: Record<string, unknown> = {}) => ({ nextStep: 'book', reason: { code: 'no_lesson_booked' }, group: 'next', fits: { book: true }, ...over });
 export const add = (code: string, over: object = {}) => ({ nextStep: 'add', reason: { code }, group: 'next', ...over });
-export const finish = (over: object = {}) => ({ nextStep: 'finish', reason: { code: 'lessons_done' }, group: 'next', ...btw(3, 3), ...over });
+export const finish = (over: object = {}) => ({ nextStep: 'finish', reason: { code: 'lessons_done' }, group: 'finish', fits: { finish: true }, ...btw(3, 3), ...over });
 export const quiet = (days = 75, over: object = {}) => ({ reason: { code: 'quiet', date: '2026-10-10', days }, group: 'quiet', ...over });
 
 const start = () => ({
@@ -185,7 +185,25 @@ const VIEWER_REFUSED = /^(?!GET )|^GET \/(students\/numbers|payments|approvals|a
 const STAFF_REFUSED = /^POST \/enrollments\/[^/]+\/reopen$|^DELETE \/students\/[^/]+$|\/close-out$|\/waive$/;
 
 /** What GET /students/overview sends of a row: whether they can be deleted only to who may delete. */
-const sentRow = ({ fits: _f, only: _o, canDelete, ...row }: Row) => (['owner', 'admin'].includes(school.role) ? { ...row, canDelete } : row);
+const sentRow = ({ fits: _f, only: _o, canDelete, ...row }: Row) => ({
+  ...row,
+  ...(['owner', 'admin'].includes(school.role) && { canDelete }),
+  group: groupOf(row),
+});
+/** Only who may finish a program hears that there is one to finish. */
+const mayFinish = () => ['owner', 'admin', 'staff'].includes(school.role);
+const groupOf = ({ group }: Pick<Row, 'group'>) => (group === 'finish' && !mayFinish() ? 'next' : group);
+/** What the server says follows, of each open program; a test can give the student another `finishing`. */
+const finishingOf = ({ activeEnrollment: wheel, deEnrollment: de }: Row): FinishingProgram[] => {
+  const open = [
+    ...(wheel?.status === 'active' && !wheel.completed ? [{ id: wheel.id, type: 'driver_training' as const }] : []),
+    ...(de?.status === 'active' && !de.completed ? [{ id: de.id, type: 'driver_education' as const }] : []),
+  ];
+  return open.map(({ id }) => {
+    const otherOpen = open.find((o) => o.id !== id)?.type ?? null;
+    return { enrollmentId: id, lifecycle: otherOpen ? 'active' : 'completed', otherOpen, certificateNext: false };
+  });
+};
 
 const adapter: AxiosAdapter = async (config) => {
   const [path, search = ''] = (config.url ?? '').split('?');
@@ -213,14 +231,15 @@ const adapter: AxiosAdapter = async (config) => {
     const { status = query.only ? undefined : 'active', step, program, only, group, sort = 'next_step' } = query;
     const [page, limit] = [Number(query.page ?? 1), Number(query.limit ?? 50)];
     if (limit > 100 || ((step || group) && status !== 'active')) throw fail(400);
+    if ((step === 'finish' || group === 'finish') && !mayFinish()) throw fail(403);
     const inProgram = rows.filter((r) => !program || (program === 'btw' ? r.activeEnrollment : r.deEnrollment));
     const active = inProgram.filter((r) => r.lifecycleStatus === 'active');
     let found = inProgram.filter(
       (r) => (!status || r.lifecycleStatus === status) && (!only || r.only?.includes(only)) && (!step || r.fits[step as keyof Fits])
     );
-    const groups = { next: 0, track: 0, quiet: 0 };
-    for (const r of found) if (r.group) groups[r.group] += 1;
-    if (group) found = found.filter((r) => r.group === group);
+    const groups = { finish: 0, next: 0, track: 0, quiet: 0 };
+    for (const r of found) if (r.group) groups[groupOf(r)!] += 1;
+    if (group) found = found.filter((r) => groupOf(r) === group);
     if (sort === 'name') found = [...found].sort((a, b) => a.fullName.localeCompare(b.fullName));
     const size = (test: (r: Row) => unknown) => active.filter(test).length;
     const lifecycle = (s: string) => inProgram.filter((r) => r.lifecycleStatus === s).length;
@@ -228,7 +247,7 @@ const adapter: AxiosAdapter = async (config) => {
       pagination: { page, limit, total: found.length, totalPages: Math.ceil(found.length / limit) },
       counts: {
         lifecycle: { active: lifecycle('active'), dropped: lifecycle('dropped'), completed: lifecycle('completed'), archived: lifecycle('archived') },
-        toBook: size((r) => r.fits.book), toPay: size((r) => r.fits.pay), followUp: size((r) => r.fits.call), groups,
+        toBook: size((r) => r.fits.book), toPay: size((r) => r.fits.pay), followUp: size((r) => r.fits.call), toFinish: mayFinish() ? size((r) => r.fits.finish) : null, groups,
       },
     });
   }
@@ -278,7 +297,7 @@ const adapter: AxiosAdapter = async (config) => {
     if (what === '/overview') {
       const found = rows.find((r) => r.id === id);
       if (!found) throw fail(404);
-      return done(sentRow(found));
+      return done({ ...sentRow(found), ...(mayFinish() && { finishing: found.finishing ?? finishingOf(found) }) });
     }
   }
   if (called === 'GET /certificates/for-enrollments') return done(school.certificates);
