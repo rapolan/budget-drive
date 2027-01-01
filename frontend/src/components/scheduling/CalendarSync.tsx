@@ -8,6 +8,7 @@ import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { StatusLabel } from '@/components/common/StatusLabel';
+import { logProblem } from '@/utils/logProblem';
 
 interface CalendarSyncProps {
   instructorId: string;
@@ -58,7 +59,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy:', err);
+      logProblem('Failed to copy:', err);
     }
   };
 

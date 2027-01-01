@@ -20,6 +20,7 @@ import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
 import { StatusLabel } from '@/components/common/StatusLabel';
+import { logProblem } from '@/utils/logProblem';
 
 interface InstructorModalProps {
   instructor: Instructor | null;
@@ -119,7 +120,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
       onClose();
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Create instructor error:', error);
+      logProblem('Create instructor error:', error);
     },
   });
 
@@ -130,7 +131,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
       onClose();
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Update instructor error:', error);
+      logProblem('Update instructor error:', error);
     },
   });
 
@@ -209,7 +210,7 @@ export const InstructorModal: React.FC<InstructorModalProps> = ({ instructor, on
 
   return (
     <GlassWindow
-      title={isEditing && instructor ? instructor.fullName : 'Add New Instructor'}
+      title={isEditing && instructor ? instructor.fullName : 'Add instructor'}
       line={isEditing ? instructor?.email || undefined : 'Fill in the instructor details below'}
       closeLabel="Close modal"
       width="2xl"

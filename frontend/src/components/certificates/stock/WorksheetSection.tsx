@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ScanLine, Search } from 'lucide-react';
+import { AlertTriangle, Search } from 'lucide-react';
 import { certificateStockApi, instructorsApi, searchApi } from '@/api';
 import {
   SERIAL_CHANGED,
@@ -125,14 +125,6 @@ export const WorksheetSection: React.FC<{ issuesDirectly: boolean }> = ({ issues
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-dashed border-edge-strong bg-surface2 p-4 flex items-start gap-3" aria-disabled="true">
-        <ScanLine className="h-5 w-5 text-tx-muted flex-shrink-0" />
-        <div>
-          <p className="text-sm font-medium text-tx-secondary">Worksheet scan · coming soon</p>
-          <p className="text-sm text-tx-muted">For now, enter what the worksheet says below.</p>
-        </div>
-      </div>
-
       <div className="max-w-sm">
         <label htmlFor="worksheet-instructor" className={WINDOW_LABEL}>
           Instructor

@@ -39,6 +39,7 @@ import { WhoTeaches } from './WhoTeaches';
 import { useBookingTimes, type Search } from './useBookingTimes';
 import { useLessonPayment } from './useLessonPayment';
 import { WhoStep } from './WhoStep';
+import { logProblem } from '@/utils/logProblem';
 
 interface EveryForm {
   /** Without one it asks first. */
@@ -562,7 +563,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
         onBookingComplete?.(existingLesson?.id || '');
       }
     } catch (err) {
-      console.error(moving ? 'Error moving a lesson:' : 'Error booking a lesson:', err);
+      logProblem(moving ? 'Error moving a lesson:' : 'Error booking a lesson:', err);
       const { response } = err as { response?: { status?: number; data?: { conflictType?: string; message?: string } } };
       if (!moving && (step === 'looking' || (step === 'sent' && mayBeSaved(err)))) {
         // Still taken: only "Check now" gives it free.
@@ -617,7 +618,7 @@ export const SmartBookingForm: React.FC<SmartBookingFormProps> = ({
       setUnanswered(null);
       setProblem(`${unanswered.some((a) => a.payment) ? NEITHER : 'Nothing was booked.'} You can try again.`);
     } catch (err) {
-      console.error('Error looking for a booking:', err);
+      logProblem('Error looking for a booking:', err);
       setProblem("The check didn't work either. It may still have been booked.");
     } finally {
       lookingNow.current = false;

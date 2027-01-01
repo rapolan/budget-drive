@@ -22,12 +22,12 @@ export function getPaymentMethodLabel(method: string | null | undefined): string
   return LABELS[method] ?? method;
 }
 
-// The everyday methods a school hands money back by (the Record Payment
+// The everyday methods a school hands money back by (the Take a payment
 // chips). The original payment's own method is always offered too.
 const EVERYDAY_METHODS: PaymentMethod[] = ['cash', 'check', 'credit', 'zelle', 'venmo', 'paypal'];
 
 /**
- * What a payment can be recorded with by hand: the one list of Record Payment
+ * What a payment can be recorded with by hand: the one list of Take a payment
  * and of booking a lesson (docs/ARCHITECTURE.md §127). "Card" is `credit`, never
  * `stripe_card`: that one means a charge Stripe really made.
  */

@@ -216,7 +216,7 @@ describe('taking a payment', () => {
     expect(name('amount')).toHaveValue(null);
     expect(chosen()).toEqual([]);
     await put(name('amount'), '40');
-    await press('Record Payment');
+    await press('Take a payment');
     expect(screen.getByText('Please choose a payment method')).toBeInTheDocument();
     expect(writes()).toEqual([]);
   });
@@ -227,7 +227,7 @@ describe('taking a payment', () => {
     const opener = await open(pay);
     await put(name('amount'), '40');
     await press('Zelle');
-    await press('Record Payment');
+    await press('Take a payment');
     expect(names()).toEqual([RECORDED]);
     expect(screen.getByText('$40.00').closest('.window-card')).toHaveTextContent('Zelle');
     expect(['Print receipt', 'Record another', 'Done'].map((b) => below(b).length)).toEqual([1, 1, 1]);
@@ -243,7 +243,7 @@ describe('taking a payment', () => {
     // Saved again: Back closes it without a question, and takes nothing back.
     await put(name('amount'), '15');
     await press('Cash');
-    await press('Record Payment');
+    await press('Take a payment');
     await pressBack();
     expect(names()).toEqual([]);
     expect(opener).toHaveFocus();
@@ -278,7 +278,7 @@ describe('the form of a student', () => {
 
   it('taking a payment from its Balance box: the payment closes first, and asks about what was typed', async () => {
     await open(record('enrollments'));
-    await press(/record payment|take a payment/i);
+    await press(/take a payment/i);
     expect(names()).toEqual([RECORD, 'Take a payment from Sam Student']);
     await put(name('amount'), '40');
     await pressBack();

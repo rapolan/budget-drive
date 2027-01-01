@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Car } from 'lucide-react';
-import { AuthPageShell } from '@/components/common';
+import { AuthPageShell, Button } from '@/components/common';
 import { useTenant } from '@/contexts/TenantContext';
 import { onboardingApi } from '@/api';
 import { StepSchoolDetails } from './StepSchoolDetails';
@@ -53,8 +53,8 @@ function WizardProgressBar({ currentStep }: { currentStep: number }) {
         {STEPS.map((label, i) => (
           <span
             key={label}
-            className={`text-xs font-medium transition-colors duration-300 ${
-              i <= activeIndex ? 'text-primary' : 'text-tx-muted'
+            className={`text-sm font-medium transition-colors duration-300 ${
+              i <= activeIndex ? 'text-primary' : 'text-tx-secondary'
             }`}
           >
             {label}
@@ -140,14 +140,9 @@ export const OnboardingWizardPage: React.FC = () => {
             {finishError && (
               <p className="text-sm text-status-danger-text">{finishError}</p>
             )}
-            <button
-              type="button"
-              onClick={handleFinishLater}
-              disabled={isFinishing}
-              className="text-sm text-tx-muted hover:text-tx-secondary underline disabled:opacity-50 disabled:cursor-not-allowed"
-            >
+            <Button variant="ghost" onClick={handleFinishLater} disabled={isFinishing} className="!text-tx-secondary">
               Finish later
-            </button>
+            </Button>
           </div>
         ) : undefined
       }

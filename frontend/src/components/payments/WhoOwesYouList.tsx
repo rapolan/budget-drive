@@ -24,7 +24,7 @@ interface WhoOwesYouListProps {
   // visible, row-level action for the exact list whose entire purpose is
   // "here's who to collect from."
   onRecordPayment: (row: WhoOwesYouRow) => void;
-  // Owner/admin: each row also gets a "More" (⋯) menu - Record payment,
+  // Owner/admin: each row also gets a "More" (⋯) menu - Take a payment,
   // Drop student (still active) or Write off (Dropped or Completed), each
   // only when the server says it applies. Never Delete here.
   canManageStudents?: boolean;
@@ -66,7 +66,7 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
   const rowMenuItems = (row: WhoOwesYouRow): ActionMenuItem[] => [
     {
       key: 'record-payment',
-      label: 'Record payment',
+      label: 'Take a payment',
       icon: <DollarSign className="h-4 w-4" />,
       onSelect: () => onRecordPayment(row),
     },
@@ -176,10 +176,10 @@ export const WhoOwesYouList: React.FC<WhoOwesYouListProps> = ({
                   onRecordPayment(row);
                 }}
                 size="sm"
-                title={`Record a payment from ${row.studentName}`}
+                title={`Take a payment from ${row.studentName}`}
               >
                 <DollarSign className="h-3.5 w-3.5" />
-                Record payment
+                Take a payment
               </Button>
               {canManageStudents && (
                 <ActionMenu label={`More actions for ${row.studentName}`} items={rowMenuItems(row)} />

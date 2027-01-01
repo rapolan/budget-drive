@@ -144,8 +144,8 @@ describe.each(NAMES)('%s: a fast swipe to the right goes nowhere', (name) => {
 
 describe('forms of the pages themselves keep what was typed', () => {
   it.each([
-    ['Vehicles', 'Add Vehicle', 'Add New Vehicle', 'make'],
-    ['Instructors', 'Add Instructor', /Add.*Instructor/, 'instructor_firstname_input'],
+    ['Vehicles', 'Add vehicle', 'Add vehicle', 'make'],
+    ['Instructors', 'Add instructor', 'Add instructor', 'instructor_firstname_input'],
   ])('%s', async (name, button, title, field) => {
     await open(name);
     fireEvent.click(screen.getByRole('button', { name: button }));

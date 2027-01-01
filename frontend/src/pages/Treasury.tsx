@@ -208,7 +208,7 @@ const Treasury: React.FC = () => {
                   Date
                 </th>
                 <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
-                  {showBlockchainDetails ? 'BDP Action' : 'Action'}
+                  {showBlockchainDetails ? 'App action' : 'Action'}
                 </th>
                 <th className="px-6 py-3 text-left text-sm font-medium text-tx-muted">
                   Source
@@ -380,7 +380,7 @@ const Treasury: React.FC = () => {
           <ul className="text-sm text-tx-secondary list-disc list-inside space-y-1 mb-4">
             <li>✅ Wallet service operational (testnet)</li>
             <li>✅ Automatic BSV broadcasts on every booking</li>
-            <li>✅ OP_RETURN data: BDP action type + transaction ID</li>
+            <li>✅ OP_RETURN data: app action type + transaction ID</li>
             <li>✅ Graceful fallback if blockchain unavailable</li>
             <li>✅ Real-time balance checking via WhatsOnChain API</li>
           </ul>

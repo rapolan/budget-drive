@@ -10,7 +10,7 @@ interface PaymentRowMenuProps {
   // permission (payments-adjustments, owner/admin only) or for a payment
   // that can no longer be adjusted (not confirmed, or already fully
   // refunded/voided) - same "don't render the option at all" pattern
-  // PaymentHistoryModal's own "Record payment" button already uses for an
+  // PaymentHistoryModal's own "Take a payment" button already uses for an
   // absent capability, rather than a disabled-but-visible button.
   onRefund?: () => void;
   onVoid?: () => void;

@@ -54,7 +54,7 @@ export function useLessonPayment({ studentId, enrollmentId, cost, count, duratio
       ? { amount, paymentMethod: chosen.method, referenceNumber: (chosen.method === 'check' && chosen.checkNumber.trim()) || null }
       : null;
 
-  // The same question Record Payment asks. It only warns.
+  // The same question Take a payment asks. It only warns.
   const settled = useDebounce(amount, 300);
   const duplicate = useQuery({
     queryKey: ['payment-duplicate-check', studentId, settled, chosen.method],

@@ -29,7 +29,7 @@ import { FilterSelect } from '@/components/common/FilterSelect';
 /**
  * The certificate Stock screen (docs/ARCHITECTURE.md §74): every batch the
  * school received, reconciled (received = in office + with instructors +
- * issued + issued before BDP + voided + lost), who holds which forms and for
+ * issued + issued before this app + voided + lost), who holds which forms and for
  * how long, and each batch's serials.
  *
  * What a role sees is what the server allows: owner/admin receive; the
@@ -234,7 +234,7 @@ const BatchCard: React.FC<{
     ['In office', c.inOffice],
     ['With instructors', c.withInstructor],
     ['Issued', c.issued],
-    ['Issued before BDP', c.issuedBeforeBdp],
+    ['Issued before this app', c.issuedBeforeBdp],
     ['Voided', c.voided],
     ['Lost or stolen', c.lostStolen],
   ];
@@ -494,7 +494,7 @@ const ReceiveDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
       <WindowCard className="space-y-3">
         <label className={windowChoice(hasBefore)}>
           <input type="checkbox" checked={hasBefore} onChange={(e) => edited(setHasBefore)(e.target.checked)} className={TICK} />
-          Some of these were already issued on paper (before BDP)
+          Some of these were already issued on paper (before this app)
         </label>
         {hasBefore && (
           <div className={TWO}>

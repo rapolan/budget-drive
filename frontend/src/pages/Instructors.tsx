@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Edit, Trash2, UserCheck, Calendar, TrendingUp, Mail, Phone, DollarSign, FileWarning, Clock, Briefcase } from 'lucide-react';
+import { Plus, UserCheck, Calendar, TrendingUp, Mail, Phone, DollarSign, FileWarning, Clock, Briefcase } from 'lucide-react';
 import { instructorsApi, lessonsApi } from '@/api';
 import type { Instructor } from '@/types';
 import { InstructorModal } from '@/components/instructors/InstructorModal';
@@ -14,6 +14,7 @@ import { computeLicenseStatus, type LicenseStatus } from '@/utils/licenseExpiry'
 // fix/date-display section 62).
 import { parseLocalDate, toDateOnlyString } from '@/utils/timeFormat';
 import { formatHours } from '@/utils/formatHours';
+import { EditDeleteMenu } from '@/components/common/EditDeleteMenu';
 import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { useSendOnce } from '@/hooks/useSendOnce';
@@ -88,7 +89,7 @@ export const InstructorsPage: React.FC = () => {
       setDeleting(null);
     },
   });
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Instructor | null>(null);
   const sendOnce = useSendOnce();
 
   const handleEdit = (instructor: Instructor) => {
@@ -96,9 +97,9 @@ export const InstructorsPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = (instructor: Instructor) => {
     deleteMutation.reset();
-    setDeleting(id);
+    setDeleting(instructor);
   };
 
   const handleAddNew = () => {
@@ -291,7 +292,7 @@ export const InstructorsPage: React.FC = () => {
                 onClick={handleAddNew}
               >
                 <Plus className="h-5 w-5 flex-shrink-0" />
-                Add Instructor
+                Add instructor
               </Button>
             )}
           </>
@@ -443,7 +444,7 @@ export const InstructorsPage: React.FC = () => {
                       onClick={handleAddNew}
                     >
                       <Plus className="h-4 w-4" />
-                      Add Instructor
+                      Add instructor
                     </Button>
                   ) : undefined
                 }
@@ -474,6 +475,7 @@ export const InstructorsPage: React.FC = () => {
                       </StatusLabel>
                     </div>
                   </div>
+                  <EditDeleteMenu of={instructor.fullName} onEdit={() => handleEdit(instructor)} onDelete={canManageInstructors ? () => handleDelete(instructor) : undefined} />
                 </div>
 
                 {/* Employment & Rate */}
@@ -519,33 +521,6 @@ export const InstructorsPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Actions */}
-                <div className="flex items-center gap-2 pt-3 border-t border-edge">
-                  <Button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleEdit(instructor);
-                    }}
-                    size="sm" className="flex-1"
-                  >
-                    <Edit className="h-4 w-4" />
-                    Edit
-                  </Button>
-                  {canManageInstructors && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDelete(instructor.id);
-                      }}
-                      className="p-2 text-tx-secondary hover:text-status-danger-text hover:bg-status-danger-bg rounded-lg transition-colors"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
               </div>
             ))
           )}
@@ -611,7 +586,7 @@ export const InstructorsPage: React.FC = () => {
                             onClick={handleAddNew}
                           >
                             <Plus className="h-4 w-4" />
-                            Add Instructor
+                            Add instructor
                           </Button>
                         ) : undefined
                       }
@@ -687,32 +662,7 @@ export const InstructorsPage: React.FC = () => {
                       })()}
                     </td>
                     <td className="whitespace-nowrap px-4 py-4 text-right text-sm font-medium">
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleEdit(instructor);
-                          }}
-                          className="p-2 text-primary hover:brightness-75 hover:bg-status-info-bg rounded-lg transition-all hover:scale-110"
-                          title="Edit instructor"
-                        >
-                          <Edit className="h-4 w-4" />
-                        </button>
-                        {canManageInstructors && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDelete(instructor.id);
-                            }}
-                            className="p-2 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded-lg transition-all hover:scale-110"
-                            title="Delete instructor"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
+                      <EditDeleteMenu of={instructor.fullName} onEdit={() => handleEdit(instructor)} onDelete={canManageInstructors ? () => handleDelete(instructor) : undefined} />
                     </td>
                   </tr>
                 ))
@@ -735,14 +685,16 @@ export const InstructorsPage: React.FC = () => {
       )}
       {deleting && (
         <Ask
-          question="Are you sure you want to delete this instructor?"
+          question={`Delete ${deleting.fullName}?`}
           no="Cancel"
           yes="Delete"
           loading={deleteMutation.isPending}
           problem={deleteMutation.isError ? apiErrorMessage(deleteMutation.error, 'Could not delete this instructor. Please try again.') : null}
           onNo={() => setDeleting(null)}
-          onYes={() => sendOnce(() => deleteMutation.mutateAsync(deleting))}
-        />
+          onYes={() => sendOnce(() => deleteMutation.mutateAsync(deleting.id))}
+        >
+          Are you sure you want to delete this instructor?
+        </Ask>
       )}
     </div>
   );

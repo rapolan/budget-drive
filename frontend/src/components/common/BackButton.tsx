@@ -1,36 +1,25 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
+import { Button } from './Button';
 
 interface BackButtonProps {
-  to?: string; // Optional: specific path to navigate to
-  label?: string; // Optional: custom label text
-  className?: string; // Optional: additional classes
+  /** Left out: the page that was open before this one. */
+  to?: string;
 }
 
-export const BackButton: React.FC<BackButtonProps> = ({
-  to,
-  label = 'Back',
-  className = '',
-}) => {
+/** The round arrow beside the title of a page, as on a student's page: <PageHeader back={<BackButton />}>. */
+export const BackButton: React.FC<BackButtonProps> = ({ to }) => {
   const navigate = useNavigate();
-
-  const handleClick = () => {
-    if (to) {
-      navigate(to);
-    } else {
-      navigate(-1); // Go back to previous page
-    }
-  };
-
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      className={`inline-flex min-h-11 items-center gap-2 text-sm font-medium text-tx-secondary hover:text-tx-primary hover:scale-105 active:scale-95 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 rounded-lg px-3 py-2 transition-all ${className}`}
+    <Button
+      variant="secondary"
+      aria-label="Back"
+      title="Back"
+      className="!w-11 shrink-0 !px-0 !text-tx-primary"
+      onClick={() => (to ? navigate(to) : navigate(-1))}
     >
-      <ArrowLeft className="h-4 w-4 flex-shrink-0" />
-      <span>{label}</span>
-    </button>
+      <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+    </Button>
   );
 };

@@ -75,7 +75,8 @@ const look = () => settle(5);
 interface Case {
   /** What is drawn while it is open. Absent: `page` has the button that opens it. */
   drawn?: (close: () => void) => React.ReactElement;
-  page?: { of: React.ReactElement; opener: () => HTMLElement | Promise<HTMLElement> };
+  /** `dots`: the "..." it was chosen from, which gets the focus back. */
+  page?: { of: React.ReactElement; opener: () => HTMLElement | Promise<HTMLElement>; dots?: string };
   name: string | RegExp;
   /** Said on it, word for word as before. */
   says: string[];
@@ -161,6 +162,12 @@ const editing = (part: EditPart) => (close: () => void) => <Edit part={part} onC
 
 const serial = (n: number) => ({ serialNumber: `CS000000${n}`, expectedVersion: 1, formType: 'DL_400D' });
 const counts = { inOffice: 1, withInstructor: 1, issued: 0, issuedBeforeBdp: 0, voided: 0, lostStolen: 0 };
+/** A row of a "..." menu, with the menu open. */
+const fromMenu = async (dots: string, row: string) => {
+  fireEvent.click((await screen.findAllByRole('button', { name: dots }))[0]);
+  return screen.findByRole('button', { name: row });
+};
+
 const stock = (opener: () => HTMLElement | Promise<HTMLElement>) => ({
   before: () => {
     school.answers['GET /certificate-stock'] = {
@@ -228,7 +235,7 @@ const WINDOWS: Record<string, Case> = {
   },
   'Receive forms': {
     ...stock(() => screen.findByRole('button', { name: /Receive forms/ })), name: 'Receive certificate forms', cancel: 'Cancel',
-    says: ['Form type', 'First serial', 'Last serial', 'Date received', 'Some of these were already issued on paper (before BDP)', 'Check count'],
+    says: ['Form type', 'First serial', 'Last serial', 'Date received', 'Some of these were already issued on paper (before this app)', 'Check count'],
     edit: () => type('receive-first', 'CS0000011'), kept: () => expect(field('receive-first')).toHaveValue('CS0000011'),
   },
   'Hand out forms': {
@@ -259,7 +266,7 @@ const WINDOWS: Record<string, Case> = {
   },
   'Add a vehicle': {
     drawn: (close) => <VehicleModal vehicle={null} onClose={close} />,
-    name: 'Add a vehicle', cancel: 'Cancel', save: 'Create Vehicle', asks: true, says: ['Add New Vehicle', 'License Plate', 'Ownership Type *', 'Insurance Policy Number'],
+    name: 'Add a vehicle', cancel: 'Cancel', save: 'Create Vehicle', asks: true, says: ['Add vehicle', 'License Plate', 'Ownership Type *', 'Insurance Policy Number'],
     edit: () => { put(byName('make'), 'Honda'); put(byName('year'), '2024'); }, kept: () => expect(byName('make')).toHaveValue('Honda'),
     request: ['POST /vehicles', { ownershipType: 'school_owned', ownerInstructorId: null, make: 'Honda', model: '', year: 2024, licensePlate: '', vin: '', color: '', registrationExpiration: '', insuranceProvider: '', insurancePolicyNumber: '', insuranceExpiration: '', currentMileage: 0, notes: '' }],
   },
@@ -272,7 +279,7 @@ const WINDOWS: Record<string, Case> = {
   'Add an instructor': {
     drawn: (close) => <InstructorModal instructor={null} onClose={close} />,
     name: 'Add an instructor', cancel: 'Cancel', save: 'Create Instructor', asks: true,
-    says: ['Add New Instructor', 'Fill in the instructor details below', 'Personal Information', 'Employment Details', 'Service areas can be added once this instructor has been created.'],
+    says: ['Add instructor', 'Fill in the instructor details below', 'Personal Information', 'Employment Details', 'Service areas can be added once this instructor has been created.'],
     edit: () => { put(byName('instructor_firstname_input'), 'Max'); put(byName('instructor_lastname_input'), 'Hill'); put(byName('email'), 'max@example.com'); put(byName('phone'), '5550100004'); put(byName('hireDate'), '2026-12-01'); },
     kept: () => expect(byName('phone')).toHaveValue('(555) 010-0004'),
     request: ['POST /instructors', { fullName: 'Max Hill', firstName: 'Max', middleName: '', lastName: 'Hill', email: 'max@example.com', phone: '(555) 010-0004', dateOfBirth: '', addressLine1: '', addressLine2: '', city: '', state: '', zipCode: '', instructorLicenseNumber: '', instructorLicenseExpiration: '', isDeTeacher: false, deCredentialNumber: '', deCredentialExpiration: '', employmentType: 'w2_employee', hireDate: '2026-12-01', hourlyRate: null, notes: '' }],
@@ -335,7 +342,7 @@ const WINDOWS: Record<string, Case> = {
   },
   'Take a payment': {
     drawn: (close) => <PaymentModal isOpen onClose={close} student={owing} />,
-    name: 'Take a payment from Sam Student', save: 'Record Payment', after: 'Payment recorded',
+    name: 'Take a payment from Sam Student', save: 'Take a payment', after: 'Payment recorded',
     says: ['Take a payment', 'Sam Student · sam@example.com', 'Method *', 'Date', 'Notes (optional)', 'New balance after this payment', '$200.00'],
     edit: () => { put(byName('amount'), '85.5'); fireEvent.click(button('Zelle')); put(byName('notes'), 'By phone'); },
     kept: () => { expect(byName('amount')).toHaveValue(85.5); expect(button('Zelle')).toHaveAttribute('aria-pressed', 'true'); expect(byName('notes')).toHaveValue('By phone'); },
@@ -344,7 +351,7 @@ const WINDOWS: Record<string, Case> = {
   'Take a payment, from anybody': {
     before: () => { school.rows = [row('Sam Student', { id: 's-sam' })]; },
     drawn: (close) => <PaymentModal isOpen onClose={close} student={null} />,
-    name: /^Take a payment/, save: 'Record Payment', after: 'Payment recorded', ready: () => screen.findByRole('option', { name: /Sam Student/ }), says: ['Student *', '-- Choose a student --'],
+    name: /^Take a payment/, save: 'Take a payment', after: 'Payment recorded', ready: () => screen.findByRole('option', { name: /Sam Student/ }), says: ['Student *', '-- Choose a student --'],
     edit: () => { put(byName('studentId'), 's-sam'); put(byName('amount'), '40'); fireEvent.click(button('Cash')); }, kept: () => { expect(byName('studentId')).toHaveValue('s-sam'); expect(byName('amount')).toHaveValue(40); },
     request: ['POST /payments', { studentId: 's-sam', amount: 40, paymentMethod: 'cash', paymentType: 'lesson_payment', date: TODAY, status: 'confirmed', notes: '', referenceNumber: '' }],
   },
@@ -519,14 +526,14 @@ const WINDOWS: Record<string, Case> = {
   },
   'Delete a vehicle': {
     before: () => { school.answers['GET /vehicles'] = [{ id: 'v-1', make: 'Toyota', model: 'Corolla', year: 2022, licensePlate: 'TEST123', status: 'active', ownershipType: 'school_owned' }]; },
-    page: { of: <VehiclesPage />, opener: () => screen.findByRole('button', { name: /^Delete/ }) },
-    name: 'Are you sure you want to delete this vehicle?', says: [], cancel: 'Cancel', save: 'Delete', red: true,
+    page: { of: <VehiclesPage />, opener: () => fromMenu('Actions for 2022 Toyota Corolla, TEST123', 'Delete'), dots: 'Actions for 2022 Toyota Corolla, TEST123' },
+    name: 'Delete 2022 Toyota Corolla, TEST123?', says: ['Are you sure you want to delete this vehicle?'], cancel: 'Cancel', save: 'Delete', red: true,
     request: ['DELETE /vehicles/v-1', undefined],
   },
   'Delete an instructor': {
     before: () => { school.instructors = [{ id: 'i-dana', fullName: 'Dana Kim', status: 'active', email: 'dana@example.com', employmentType: 'w2_employee' }]; },
-    page: { of: <InstructorsPage />, opener: () => screen.findByRole('button', { name: /^Delete/ }) },
-    name: 'Are you sure you want to delete this instructor?', says: [], cancel: 'Cancel', save: 'Delete', red: true,
+    page: { of: <InstructorsPage />, opener: () => fromMenu('Actions for Dana Kim', 'Delete'), dots: 'Actions for Dana Kim' },
+    name: 'Delete Dana Kim?', says: ['Are you sure you want to delete this instructor?'], cancel: 'Cancel', save: 'Delete', red: true,
     request: ['DELETE /instructors/i-dana', undefined],
   },
 };
@@ -574,7 +581,8 @@ async function open(name: string) {
   await waitFor(() => expect(windowOf(name)).toBeInTheDocument());
   await WINDOWS[name].ready?.();
   await look();
-  return { opener, dialog: windowOf(name)! };
+  const dots = WINDOWS[name].page?.dots;
+  return { opener: dots ? button(dots) : opener, dialog: windowOf(name)! };
 }
 /** Its own X, at the top. */
 const x = () => {

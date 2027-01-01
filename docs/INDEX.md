@@ -109,7 +109,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Signing in, sessions, two people on one browser | **§64**, §101, §77 | 2.93, 2.139, 2.111 | `services/authService.ts`, `services/sessionService.ts`, `contexts/AuthContext.tsx` |
 | Limits on sign-in and requests | **§89** | 2.123 | `middleware/rateLimiter.ts` |
 | Team, invites, roles | **§72**, §53, §52 | 2.82, 2.81, 2.105 | `services/userService.ts`, `pages/TeamSettings.tsx` |
-| Settings | **§87**, §92 | 2.121, 2.126 | `services/tenantService.ts`, `pages/Settings.tsx` |
+| Settings | **§87**, §92, §116 (leaving), §134 | 2.121, 2.126, 2.181 | `services/tenantService.ts`, `pages/Settings.tsx` |
 | A new school | [OPERATIONS.md](OPERATIONS.md) 6 | none | `services/tenantSignupService.ts`, `pages/onboarding/Onboarding.tsx` |
 | Emails and notifications | **§65**, §51, §54 | 2.95, 2.80, 2.83 | `services/notificationProcessor.ts`, `services/notificationQueueService.ts`, `services/lessonInviteService.ts` |
 
@@ -118,7 +118,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Subject | A | T | Main files |
 |---|---|---|---|
 | Colors, light and dark | **§99** | 2.137 | `frontend/src/index.css` |
-| Tabs, filters, fields, buttons, labels: **the pieces** | **§134** | 2.181 | `components/common/pieceLook.ts`, `components/common/windowLook.ts`, `frontend/src/__tests__/onlySharedPieces.test.ts` |
+| Tabs, filters, fields, buttons, labels: **the pieces** | **§134** | 2.181 | `components/common/pieceLook.ts`, `components/common/windowLook.ts`, `frontend/src/config/appName.ts`, `frontend/src/__tests__/onlySharedPieces.test.ts` |
 | My look | **§100** | 2.138 | `hooks/useMyLook.ts`, `components/profile/MyLookCard.tsx` |
 | Frame, menus, page titles | **§103**, §131 | 2.141, 2.173 | `components/layout/nav.ts`, `components/common/PageHeader.tsx` |
 | Windows | **§133** | 2.175 | `components/common/GlassWindow.tsx`, `frontend/src/__tests__/onlyGlassWindows.test.ts` |

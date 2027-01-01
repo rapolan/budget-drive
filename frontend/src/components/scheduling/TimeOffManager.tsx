@@ -9,6 +9,7 @@ import { useSendOnce } from '@/hooks/useSendOnce';
 import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { StatusLabel } from '@/components/common/StatusLabel';
 import { FilterSelect } from '@/components/common/FilterSelect';
+import { logProblem } from '@/utils/logProblem';
 
 /**
  * A time-off start/end date is a DATE column - a calendar day with no time
@@ -70,40 +71,27 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
       setLoading(true);
       setError(null);
 
-      console.log('⏰ TimeOffManager: Loading time offs');
-      console.log('   - Instructor ID:', instructorId);
-      console.log('   - Show all instructors:', showAllInstructors);
-      console.log('   - Filter status:', filterStatus);
-
       let data: InstructorTimeOff[];
 
       if (showAllInstructors) {
-        console.log('⚠️ TimeOffManager: getAllTimeOff not implemented, returning empty array');
         // getAllTimeOff endpoint may not be implemented - use getInstructorTimeOff for now
         data = [];
       } else if (instructorId) {
-        console.log('🔄 TimeOffManager: Fetching time off for instructor:', instructorId);
         data = await schedulingApi.getInstructorTimeOff(instructorId);
-        console.log('📊 TimeOffManager: Received time off data:', data);
-        console.log('📊 TimeOffManager: Data count:', data.length);
 
         if (filterStatus !== 'all') {
           data = data.filter((t) => getStatus(t) === filterStatus);
-          console.log(`   - Filtered to ${filterStatus}:`, data.length, 'items');
         }
       } else {
-        console.log('⚠️ TimeOffManager: No instructor ID provided');
         data = [];
       }
-
-      console.log('✅ TimeOffManager: Setting', data.length, 'time off requests');
       // Newest first, comparing the YYYY-MM-DD strings themselves (they sort
       // correctly as text) - never Date objects.
       setTimeOffs(
         [...data].sort((a, b) => toDateOnlyString(b.startDate).localeCompare(toDateOnlyString(a.startDate)))
       );
     } catch (err: any) {
-      console.error('❌ TimeOffManager: Error loading time offs:', err);
+      logProblem('Error loading time offs:', err);
       setError(err.response?.data?.error || 'Failed to load time off requests');
     } finally {
       setLoading(false);
@@ -153,7 +141,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
       onUpdate?.();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to create time off request');
-      console.error('Error creating time off:', err);
+      logProblem('Error creating time off:', err);
     } finally {
       setSaving(false);
     }
@@ -184,7 +172,7 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
       onUpdate?.();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to update time off status');
-      console.error('Error updating time off:', err);
+      logProblem('Error updating time off:', err);
     }
   };
 

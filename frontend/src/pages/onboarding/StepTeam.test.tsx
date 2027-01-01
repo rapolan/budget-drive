@@ -9,14 +9,7 @@ vi.mock('@/api', () => ({
 
 afterEach(cleanup);
 
-// The real component uses <label> text without htmlFor/id association, so
-// getByLabelText can't resolve it - find the label's sibling input instead.
-function getInputByLabel(labelPattern: RegExp): HTMLElement {
-  const label = screen.getByText(labelPattern);
-  const input = label.parentElement?.querySelector('input, select');
-  if (!input) throw new Error(`No input/select found next to label matching ${labelPattern}`);
-  return input as HTMLElement;
-}
+const getInputByLabel = (label: RegExp) => screen.getByLabelText(label);
 
 describe('StepTeam', () => {
   beforeEach(() => {

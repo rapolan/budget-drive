@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Button } from '@/components/common';
+import { Button, StatusLabel } from '@/components/common';
+import { OnOffSwitch } from '@/components/common/OnOffSwitch';
 import { tenantsApi } from '@/api';
 import { useTenant } from '@/contexts/TenantContext';
 
@@ -57,56 +58,28 @@ export const StepOfferings: React.FC<StepOfferingsProps> = ({ onContinue }) => {
         </div>
       )}
 
-      <div className="flex items-center justify-between p-4 bg-surface2/60 backdrop-blur-sm rounded-xl border border-edge-strong/80">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-edge-strong bg-surface p-4">
         <div>
-          <p className="text-sm font-medium text-tx-primary">Behind-the-wheel lessons</p>
-          <p className="text-xs text-tx-muted mt-0.5">Always included.</p>
+          <p className="text-[0.9375rem] font-semibold text-tx-primary">Behind-the-wheel lessons</p>
+          <p className="text-sm text-tx-muted mt-0.5">Always included.</p>
         </div>
-        <span className="text-xs bg-status-success-bg text-status-success-text px-2 py-1 rounded-full font-medium">Always on</span>
+        <StatusLabel tone="success">Always on</StatusLabel>
       </div>
 
-      <div className="flex items-center justify-between p-4 bg-surface2/60 backdrop-blur-sm rounded-xl border border-edge-strong/80">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-edge-strong bg-surface p-4">
         <div>
-          <p className="text-sm font-medium text-tx-primary">Driver Education classroom</p>
-          <p className="text-xs text-tx-muted mt-0.5">Adds the Classroom page and DE enrollment tracking.</p>
+          <p className="text-[0.9375rem] font-semibold text-tx-primary">Driver Education classroom</p>
+          <p className="text-sm text-tx-muted mt-0.5">Adds the Classroom page and DE enrollment tracking.</p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enableDriverEducation}
-          onClick={() => setEnableDriverEducation(!enableDriverEducation)}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            enableDriverEducation ? 'bg-primary' : 'bg-edge-strong'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${
-              enableDriverEducation ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+        <OnOffSwitch label="Driver Education classroom" on={enableDriverEducation} onChange={setEnableDriverEducation} />
       </div>
 
-      <div className="flex items-center justify-between p-4 bg-surface2/60 backdrop-blur-sm rounded-xl border border-edge-strong/80">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-edge-strong bg-surface p-4">
         <div>
-          <p className="text-sm font-medium text-tx-primary">Certificate tracking</p>
-          <p className="text-xs text-tx-muted mt-0.5">Record DMV completion certificates as you issue them.</p>
+          <p className="text-[0.9375rem] font-semibold text-tx-primary">Certificate tracking</p>
+          <p className="text-sm text-tx-muted mt-0.5">Record DMV completion certificates as you issue them.</p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enableCertificates}
-          onClick={() => setEnableCertificates(!enableCertificates)}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            enableCertificates ? 'bg-primary' : 'bg-edge-strong'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${
-              enableCertificates ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+        <OnOffSwitch label="Certificate tracking" on={enableCertificates} onChange={setEnableCertificates} />
       </div>
 
       <div className="flex justify-end pt-2">

@@ -522,9 +522,9 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 ### 2.33 Confirming a fee never appears in revenue or payments reporting
 
-**Do:** Note the **Total Revenue** figure on `/payments` and the gross/net earnings for the fee flag's source lesson's instructor on `/instructor-earnings`, both *before* creating a fresh no-show fee flag (§2.30). Create the flag, then re-check both figures. Then go to `/settings` → **General** and confirm **Who Collects the Fee** is set to **Instructor** (the default) — with it set this way, open that student's record and confirm no "Record payment" action is offered next to the outstanding fee at all.
+**Do:** Note the **Total Revenue** figure on `/payments` and the gross/net earnings for the fee flag's source lesson's instructor on `/instructor-earnings`, both *before* creating a fresh no-show fee flag (§2.30). Create the flag, then re-check both figures. Then go to `/settings` → **General** and confirm **Who Collects the Fee** is set to **Instructor** (the default) — with it set this way, open that student's record and confirm no "Take a payment" action is offered next to the outstanding fee at all.
 
-**Pass looks like:** Both the Payments page's Total Revenue and the instructor's gross/net earnings are unchanged before and after the fee flag is created — a fee flag is never summed into either. With `cancellation_fee_payee = 'instructor'`, no "Record payment" button appears anywhere. If you switch the setting to **School** and reload the student record, a **Record payment** action does appear next to the outstanding fee; clicking it asks how and when it was paid, and then creates a real row on `/payments` (Total Revenue now increases by that amount; what the student owes or has as credit stays the same) and the fee flag's own status changes to `paid` — this is the one deliberate exception, and only reachable this way.
+**Pass looks like:** Both the Payments page's Total Revenue and the instructor's gross/net earnings are unchanged before and after the fee flag is created — a fee flag is never summed into either. With `cancellation_fee_payee = 'instructor'`, no "Take a payment" button appears anywhere. If you switch the setting to **School** and reload the student record, a **Take a payment** action does appear next to the outstanding fee; clicking it asks how and when it was paid, and then creates a real row on `/payments` (Total Revenue now increases by that amount; what the student owes or has as credit stays the same) and the fee flag's own status changes to `paid` — this is the one deliberate exception, and only reachable this way.
 
 ### 2.34 Saving an instructor's Driving School Instructor License
 
@@ -941,9 +941,9 @@ npx vitest run src/pages/Students.test.tsx
 ```
 
 **Pass looks like:**
-- `PaymentHistoryModal.test.tsx` — a "Record payment" button appears in the header only when `onRecordPayment` is provided, and calls it on click; the summary strip shows Total Due/Total Paid/Outstanding from the same `paymentSummary` the rest of the page reads, and "Paid, Not Yet Scheduled" only when `creditBalance > 0`; `mailto:`/`tel:` links render for email/phone (and "No contact on file" when both are absent); "View student record" calls `onViewStudentRecord` with the student's id, and is absent when that prop is omitted.
-- `WhoOwesYouList.test.tsx` — every row renders its own visible "Record payment" button; clicking it calls `onRecordPayment` with that row and does NOT also call `onSelectStudent` (stopPropagation proven, not just asserted); clicking elsewhere in the row still calls `onSelectStudent`; the row remains keyboard-accessible (Enter triggers the same selection).
-- `Payments.test.tsx` — "Record payment" in the history modal closes it and opens `PaymentModal` for the same student (scoped queries avoid colliding with the page's own always-visible "Record Payment" toolbar button and `PaymentModal`'s own button/heading, which share that exact text); "View student record" calls `navigate('/students', { state: { openStudentId } })` (mocked via the same `useNavigate` override pattern `Signup.test.tsx` already uses); a "who owes you" row whose student is NOT in the loaded list is resolved via `studentsApi.getById`, and a failed fetch shows the "Could not load this student" error toast with no modal opening as a result.
+- `PaymentHistoryModal.test.tsx` — a "Take a payment" button appears in the header only when `onRecordPayment` is provided, and calls it on click; the summary strip shows Total Due/Total Paid/Outstanding from the same `paymentSummary` the rest of the page reads, and "Paid, Not Yet Scheduled" only when `creditBalance > 0`; `mailto:`/`tel:` links render for email/phone (and "No contact on file" when both are absent); "View student record" calls `onViewStudentRecord` with the student's id, and is absent when that prop is omitted.
+- `WhoOwesYouList.test.tsx` — every row renders its own visible "Take a payment" button; clicking it calls `onRecordPayment` with that row and does NOT also call `onSelectStudent` (stopPropagation proven, not just asserted); clicking elsewhere in the row still calls `onSelectStudent`; the row remains keyboard-accessible (Enter triggers the same selection).
+- `Payments.test.tsx` — "Take a payment" in the history modal closes it and opens `PaymentModal` for the same student (scoped queries avoid colliding with the page's own always-visible "Take a payment" toolbar button and `PaymentModal`'s own button/heading, which share that exact text); "View student record" calls `navigate('/students', { state: { openStudentId } })` (mocked via the same `useNavigate` override pattern `Signup.test.tsx` already uses); a "who owes you" row whose student is NOT in the loaded list is resolved via `studentsApi.getById`, and a failed fetch shows the "Could not load this student" error toast with no modal opening as a result.
 - `Students.test.tsx` — (since §2.152 this link lands on `/students/:id`) a new `location.state.openStudentId` deep-link opens `StudentModal` for that student (exercised via both the cached-in-list and fetch-by-id paths of the pre-existing `handleSelectSearchedStudent`, which this deep-link reuses rather than reimplementing).
 
 **Playwright screenshots (light + dark, seeded data — Benjamin Hayes, a real seeded student with a $290 outstanding balance and no payments on file, used throughout rather than a new fixture):**
@@ -952,7 +952,7 @@ cd frontend
 # payments-actions.spec.ts is gone: see "Browser specs" in §2.94
 ```
 
-**Pass looks like:** 3 scenarios × 2 themes = 6 screenshots. The history modal shows the "Record payment" header button, the summary strip (Total Due/Total Paid/Outstanding), and the email/phone/"View student record" links. The "Who Owes You" panel shows each row's own "Record payment" button alongside the age bucket and amount owed. Clicking a row's "Record payment" button opens `PaymentModal` pre-filled with that exact student's name, email, and outstanding balance as the amount — **verify this screenshot visually**, not just via the route reaching 200: an early draft of this spec used an unscoped `getByRole('button', { name: /record payment/i }).first()`, which matched the page's own always-visible toolbar button first (same DOM-order pitfall the task's own text ambiguity warns about) rather than the row's button, and would have silently screenshotted an empty, unfilled payment form while still "passing." Scope this kind of query to the specific panel/row under test, not the whole page.
+**Pass looks like:** 3 scenarios × 2 themes = 6 screenshots. The history modal shows the "Take a payment" header button, the summary strip (Total Due/Total Paid/Outstanding), and the email/phone/"View student record" links. The "Who Owes You" panel shows each row's own "Take a payment" button alongside the age bucket and amount owed. Clicking a row's "Take a payment" button opens `PaymentModal` pre-filled with that exact student's name, email, and outstanding balance as the amount — **verify this screenshot visually**, not just via the route reaching 200: an early draft of this spec used an unscoped `getByRole('button', { name: /record payment/i }).first()`, which matched the page's own always-visible toolbar button first (same DOM-order pitfall the task's own text ambiguity warns about) rather than the row's button, and would have silently screenshotted an empty, unfilled payment form while still "passing." Scope this kind of query to the specific panel/row under test, not the whole page.
 
 **Known gaps, by design (not bugs):** no refund or void action exists anywhere in this change — `PaymentHistoryModal`'s payment table has one reserved, empty column for this (phase 2), and nothing else was built toward it. No delete action was added either.
 
@@ -1133,7 +1133,7 @@ Creates its own self-contained fixture in `beforeAll` (a fresh student via direc
 
 A review of §2.68's branch on a fresh clone found tsc/884 tests/build green and the desktop layout working, but flagged two cosmetic regressions, both checked at the exact widths/themes the review named:
 
-1. **Header overflow at 360-390px.** "Set arrangement" and "Record payment" overflowed past the modal's right edge and got clipped instead of wrapping, because the header was one non-wrapping `flex items-center justify-between` row. Fixed by letting the header's two halves (title+close, actions) stack below `sm` and go side-by-side at `sm`+, with the two action buttons switching to `justify-center` (full-width-looking, stacked) below `sm` and back to `justify-start` at `sm`+. The close button is intentionally duplicated - one copy in the title row (`sm:hidden`), one in the actions row (`hidden sm:block`) - so it's always reachable without introducing shared-element positioning logic; exactly one copy is ever visible at a given width.
+1. **Header overflow at 360-390px.** "Set arrangement" and "Take a payment" overflowed past the modal's right edge and got clipped instead of wrapping, because the header was one non-wrapping `flex items-center justify-between` row. Fixed by letting the header's two halves (title+close, actions) stack below `sm` and go side-by-side at `sm`+, with the two action buttons switching to `justify-center` (full-width-looking, stacked) below `sm` and back to `justify-start` at `sm`+. The close button is intentionally duplicated - one copy in the title row (`sm:hidden`), one in the actions row (`hidden sm:block`) - so it's always reachable without introducing shared-element positioning logic; exactly one copy is ever visible at a given width.
 2. **Sticky-cell seam on adjustment sub-rows.** The sticky Actions cell on a refund/void sub-row carried the same `bg-surface2/50` tint as its `<tr>`, stacking two translucent layers into a visibly darker patch than the rest of the row (a `position: sticky` element needs its own backdrop, so it couldn't just omit the background and inherit the row's). Fixed by moving the tint off the `<tr>` and onto every `<td>` in that row individually, including the sticky one - every cell now paints the exact same single layer, so nothing differs.
 
 **Frontend (mocked, jsdom):**
@@ -1142,7 +1142,7 @@ cd frontend
 npx vitest run src/components/payments/PaymentHistoryModal.test.tsx
 ```
 
-**Pass looks like:** `PaymentHistoryModal.test.tsx` (28 tests total, +2 new since §2.68) — the adjustment sub-row's `<tr>` no longer carries `bg-surface2` directly, and every one of its `<td>`s (the sticky one included) carries the identical `bg-surface2/50` class; the header's "Set arrangement"/"Record payment" buttons carry `justify-center`/`sm:justify-start`, and their shared wrapper carries `flex-col`/`sm:flex-row`; both close buttons exist in the DOM (one `sm:hidden`, one `hidden sm:block`) and either one calls the same `onClose`.
+**Pass looks like:** `PaymentHistoryModal.test.tsx` (28 tests total, +2 new since §2.68) — the adjustment sub-row's `<tr>` no longer carries `bg-surface2` directly, and every one of its `<td>`s (the sticky one included) carries the identical `bg-surface2/50` class; the header's "Set arrangement"/"Take a payment" buttons carry `justify-center`/`sm:justify-start`, and their shared wrapper carries `flex-col`/`sm:flex-row`; both close buttons exist in the DOM (one `sm:hidden`, one `hidden sm:block`) and either one calls the same `onClose`.
 
 **Playwright screenshots (light + dark; desktop 1280px + phone 390px — same spec as §2.68, screenshots regenerated and re-tracked):**
 ```bash
@@ -1151,7 +1151,7 @@ cd frontend
 ```
 Re-running the same `payment-history-layout.spec.ts` from §2.68 regenerates all 6 tracked screenshots (`git add -f` again afterward, since each run overwrites files already tracked from the previous commit — no new force-add is needed for files already in the tree, but worth confirming via `git status` that the regenerated bytes are actually staged before committing).
 
-**Pass looks like:** at 360px and 390px, "Set arrangement" and "Record payment" render as full-width stacked buttons below the title with nothing clipped past the modal's edge; at 1280px/1440px in both themes, the adjustment sub-row's background is visually uniform all the way across, including under the Actions column — **verify by looking at the regenerated screenshots directly**, the same lesson §2.66-§2.68 already learned about this component: a class-list assertion proves the fix's mechanism but not that it's actually invisible to the eye in both themes.
+**Pass looks like:** at 360px and 390px, "Set arrangement" and "Take a payment" render as full-width stacked buttons below the title with nothing clipped past the modal's edge; at 1280px/1440px in both themes, the adjustment sub-row's background is visually uniform all the way across, including under the Actions column — **verify by looking at the regenerated screenshots directly**, the same lesson §2.66-§2.68 already learned about this component: a class-list assertion proves the fix's mechanism but not that it's actually invisible to the eye in both themes.
 
 ---
 
@@ -1271,7 +1271,7 @@ cd frontend
 npx vitest run src/components/payments/PaymentModal.test.tsx src/pages/Payments.test.tsx src/components/scheduling/SmartBookingForm/__tests__/bookingPayment.test.tsx
 ```
 
-**Pass looks like:** `PaymentModal.test.tsx` (24 tests) - no payment method is selected by default and all 6 method chips, now Cash/Check/Card/Zelle/Venmo/**PayPal** (plus BSV/MNEE when enabled), render with `aria-pressed="false"` on open; submitting with no method shows "Please choose a payment method" and never calls `paymentsApi.create`; BSV/MNEE chips are absent from the DOM entirely (not just disabled) when `enableBlockchainPayments` is false, and selectable when true; the date field defaults to a mocked `tenantNow.today` even with the system clock faked to a different UTC date (and "Record another" resets to that same tenant-local date, not the browser clock) - the direct regression test for the UTC-date bug; quick-amount chips render each bucket's real amount/label from the mocked `getQuickAmounts` response, de-duplicating two chips that happen to share the same amount, covering a $0-lessons student (no chips), a fully-covered/credit student (no chips), and a response reflecting a `no_show` exclusion; the duplicate-payment warning shows and is dismissible without disabling submit; the overpay note shows the correct credit amount and is absent when the amount is within balance; the confirmation step shows "Payment recorded" with the right amount/method and does NOT call `onClose` until "Done" is clicked, "Record another" resets the form for the same student without closing, "Print receipt" opens `/payments/:id/receipt` in a new tab; the double-submission guard still disables the submit button mid-mutation; the student-selector dropdown (the one entry point with no preselected student, the Payments page's header "Record Payment" button) requires an explicit selection and is absent when a student IS preselected. `Payments.test.tsx` and the reminder's own tests (gone since §127) re-run unchanged and pass with zero new failures, confirming every other entry point and the banner's `onClose`-triggers-a-recheck contract survived the rewrite untouched.
+**Pass looks like:** `PaymentModal.test.tsx` (24 tests) - no payment method is selected by default and all 6 method chips, now Cash/Check/Card/Zelle/Venmo/**PayPal** (plus BSV/MNEE when enabled), render with `aria-pressed="false"` on open; submitting with no method shows "Please choose a payment method" and never calls `paymentsApi.create`; BSV/MNEE chips are absent from the DOM entirely (not just disabled) when `enableBlockchainPayments` is false, and selectable when true; the date field defaults to a mocked `tenantNow.today` even with the system clock faked to a different UTC date (and "Record another" resets to that same tenant-local date, not the browser clock) - the direct regression test for the UTC-date bug; quick-amount chips render each bucket's real amount/label from the mocked `getQuickAmounts` response, de-duplicating two chips that happen to share the same amount, covering a $0-lessons student (no chips), a fully-covered/credit student (no chips), and a response reflecting a `no_show` exclusion; the duplicate-payment warning shows and is dismissible without disabling submit; the overpay note shows the correct credit amount and is absent when the amount is within balance; the confirmation step shows "Payment recorded" with the right amount/method and does NOT call `onClose` until "Done" is clicked, "Record another" resets the form for the same student without closing, "Print receipt" opens `/payments/:id/receipt` in a new tab; the double-submission guard still disables the submit button mid-mutation; the student-selector dropdown (the one entry point with no preselected student, the Payments page's header "Take a payment" button) requires an explicit selection and is absent when a student IS preselected. `Payments.test.tsx` and the reminder's own tests (gone since §127) re-run unchanged and pass with zero new failures, confirming every other entry point and the banner's `onClose`-triggers-a-recheck contract survived the rewrite untouched.
 
 **Playwright screenshots (light + dark; chips, validation error, duplicate warning, overpay note, confirmation, phone width — force-add with `git add -f`, confirm with `git ls-tree`):**
 ```bash
@@ -2145,7 +2145,7 @@ TZ=UTC TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/<throwawa
 
 **Proof:** with main's `instructorService.ts`/`instructorController.ts`, all 6 fail with a 500 caused by `relation "treasury_transactions" does not exist`.
 
-**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the tiles load (while BSV is off there is no "BDP Fees" tile, §2.52a) and Net equal to Gross.
+**Manual:** on a freshly migrated database (e.g. `npm run local-env`), open `/instructor-earnings` and pick an instructor. **Pass:** the tiles load (while BSV is off there is no "App fees" tile, §2.52a) and Net equal to Gross.
 
 ### 2.97 Student delete never destroys records (fix/student-delete-safe)
 
@@ -2952,7 +2952,7 @@ See `docs/ARCHITECTURE.md` §74. Backend real-database tests use `TEST_DATABASE_
   - the overlap rules (same prefix, numbers meet, whatever the form type or digit count);
   - "next N" in order.
 - `certificateStockRealDb.integration.test.ts` (new, real routes with the frontend payloads; two schools):
-  - **Receiving:** preview, then receive, gives one row per form. An overlapping batch gives 409. Batch and serial rows refuse delete and edit at the database. The "issued before BDP" option marks only the chosen forms.
+  - **Receiving:** preview, then receive, gives one row per form. An overlapping batch gives 409. Batch and serial rows refuse delete and edit at the database. The "issued before this app" option marks only the chosen forms.
   - **Hand out and return:** hand out is DL 400D only (400 for B/C). Returning works. A stale `expectedVersion` gives 409 `SERIAL_CHANGED` and nothing moves. A multi-form request with one bad form changes none.
   - **Worksheet:**
     - Issued goes through the existing certificate path. It is direct for owner/admin, and a request for staff with the setting off (the form stays with the instructor until it is approved).
@@ -2980,7 +2980,7 @@ See `docs/ARCHITECTURE.md` §74. Backend real-database tests use `TEST_DATABASE_
 
 - `api/certificateStock.test.ts`: numeric fields are coerced, and the worksheet payload carries every key (explicit `null`s).
 - `CertificateStockSection.test.tsx`: the reconcile line and "Adds up". The held-too-long banner and day chips. Receive shows the count before saving. Hand out and return send `expectedVersion`. Lost/stolen is owner only. The Student column shows only when the key is present.
-- `WorksheetSection.test.tsx`: Issued / Voided / Still. DOB and permit are read-only and need the tick. The hours warning. "Enter another serial" asks to confirm a form not held by this instructor. The scan box is disabled.
+- `WorksheetSection.test.tsx`: Issued / Voided / Still. DOB and permit are read-only and need the tick. The hours warning. "Enter another serial" asks to confirm a form not held by this instructor. Nothing is said of a scan.
 - `MyCertificates.test.tsx`: the forms they hold, held too long first and in amber, waiting for approval, each recorded state, no forms, serial numbers digit by digit, and that the page has nothing to press.
 - `HeldTooLongAlert.test.tsx`: the office alert links to the Stock tab. The viewer's links to `/certificate-stock`.
 - `Certificates.test.tsx`, `Sidebar.test.tsx`, `Header.test.tsx`, `scrollModel.test.tsx`: router and tenant wrappers, plus the viewer "Certificate stock" item.
@@ -3001,11 +3001,11 @@ tsc and both builds are clean. Lint has 0 errors, and its warnings equal main's 
 **Click-through (Playwright, against `npm run local-env`):** `npx playwright test certificate-inventory` (new). It **writes**, so restart local-env before running it again. It needs `E2E_DB_URL` pointing at `bdp_local_test`; the spec refuses any other database. It runs at 375px and 1280px:
 
 - **owner:**
-  - Receive DL 400D CS7000001–CS7000012: "Check count" shows "Add 12 forms" before saving; two forms are issued on paper before BDP; the POST carries every key. A DL 400C batch is added through the API.
+  - Receive DL 400D CS7000001–CS7000012: "Check count" shows "Add 12 forms" before saving; two forms are issued on paper before this app; the POST carries every key. A DL 400C batch is added through the API.
   - Hand 4 to Marcus Webb.
   - One hand-out is backdated 50 days, directly in the local database with version + 1, which the guard allows. Home's "Needs you" row reads "Marcus Webb (1)" and its Open button opens the Stock tab, which shows "1 over 45 days".
   - The worksheet:
-    - an in-office serial asks to confirm; a pre-BDP one is blocked ("already issued before BDP");
+    - an in-office serial asks to confirm; a pre-BDP one is blocked ("already issued before this app");
     - Issued to Marcus Lee, with the DOB from the record, "0 of 6" hours, the under-hours warning and the tick;
     - Voided with a reason and the returned tick;
     - two Still;
@@ -5094,10 +5094,12 @@ cd frontend && PGPASSWORD=<your local password> npx playwright test fees-part-2 
 See `docs/ARCHITECTURE.md` §134.
 
 ```
-cd frontend && npx vitest run onlySharedPieces sharedPieces Tabs FilterButton Button
+cd frontend && npx vitest run onlySharedPieces sharedPieces Tabs FilterButton Button appName editDelete Settings.leaving browserConsole
+cd backend && npx vitest run recordNamesStay
 ```
 
 - `onlySharedPieces`: reads every screen, and fails on text under 14px, a square button or field, capitals, a tab look of its own or a button by hand. What is still there stands in `STILL_THERE`, with a reason and a number that may only go down. If it fails, use the piece; don't add a line.
+- `appName`: nothing stands where the app's name will be, and on five pages it shows once it is filled in. `editDelete`: who has which row in the "...", and that a delete asks with the name. `Settings.leaving`: typed work in every tab. `browserConsole`: no `console.log`, and errors without details. `recordNamesStay`: the fingerprint and the codes in records are what they were.
 - `Tabs`: the roles, the arrows, Home and End, and that only a click, Enter or Space opens one. `sharedPieces`: `ViewSwitch` looks the same and stays a group of pressed buttons. `FilterButton`: the pill, and the same date ranges as before.
 
 **By hand**, on a phone (390px) and a laptop, light and dark:
@@ -5105,7 +5107,12 @@ cd frontend && npx vitest run onlySharedPieces sharedPieces Tabs FilterButton Bu
 2. Press Tab until a tab has the focus line, then the right arrow. **Pass looks like:** the line moves, the page stays. Enter opens it.
 3. Instructors. **Pass looks like:** "Active" is blue on light blue, and "Independent Contractor" can be read in dark mode.
 4. Classroom, a class with students. **Pass looks like:** on a laptop "Remove" is on the screen; on a phone only the table scrolls sideways, not the page.
-5. Scheduling, an instructor, Time Off: request a day. **Pass looks like:** it is in the list, as before.
+5. Scheduling, an instructor, Time Off: request a day. **Pass looks like:** it is in the list, as before, and the browser's console stays empty.
+6. Sign out. **Pass looks like:** the browser's tab says "Driving school", and no name of the app is on the page. The eye shows and hides the password.
+7. Settings, General: change the tagline and press Branding. **Pass looks like:** "Leave without saving?". "Keep editing" keeps what was typed. The phone's Back and a link at the bottom ask the same.
+8. Settings, Scheduling: press "1.5 hrs". **Pass looks like:** the pill is lit, 90 stands in the field, and Save keeps it.
+9. Instructors and Vehicles, "...", Delete. **Pass looks like:** the window has the name in it; Cancel leaves everything as it was. Staff have no Delete for an instructor.
+10. The round arrow on Instructors, Vehicles, Payments, Review Queue, Approvals and Notification History. **Pass looks like:** the page before, or Home for Review Queue and Approvals.
 
 ---
 

@@ -236,7 +236,7 @@ describe('fees (§72)', () => {
     await press(button('Pay Fee Student'));
   };
 
-  it('owed to the school: how and when, with the six methods of Record Payment', async () => {
+  it('owed to the school: how and when, with the six methods of Take a payment', async () => {
     await start(flag('school'));
     expect(await screen.findByText('$50 late cancellation, Dec 4')).toBeInTheDocument();
     expect(screen.getByText('Owed to the school. Saved as a payment.')).toBeInTheDocument();

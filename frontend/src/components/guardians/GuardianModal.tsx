@@ -11,6 +11,7 @@ import { WINDOW_FIELD, WINDOW_LABEL } from '@/components/common/windowLook';
 import { useFormDialog } from '@/hooks/useFormDialog';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import { isChanged } from '@/utils/formChanges';
+import { logProblem } from '@/utils/logProblem';
 
 interface GuardianModalProps {
   guardian: Guardian | null;
@@ -69,7 +70,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
       onClose();
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Create guardian error:', error);
+      logProblem('Create guardian error:', error);
     },
   });
 
@@ -80,7 +81,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
       onClose();
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Update guardian error:', error);
+      logProblem('Update guardian error:', error);
     },
   });
 

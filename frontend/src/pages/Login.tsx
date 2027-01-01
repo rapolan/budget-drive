@@ -6,6 +6,7 @@ import { SESSION_ENDED_MESSAGE, hasSessionEndedNotice, clearSessionEndedNotice }
 import { lastPersonHere } from '@/api/tabSession';
 import { landingPathForRole } from '@/utils/roleRouting';
 import { safeReturnPath } from '@/utils/safeReturnPath';
+import { AppName } from '@/components/common/AppName';
 import { AuthPageShell, GlassInput } from '@/components/common';
 import { Button } from '@/components/common/Button';
 
@@ -152,7 +153,7 @@ export const LoginPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="text-tx-muted hover:text-tx-secondary"
+              className="-mr-3 flex h-11 w-11 items-center justify-center rounded-full text-tx-secondary hover:text-tx-primary"
               tabIndex={-1}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
             >
@@ -183,15 +184,13 @@ export const LoginPage: React.FC = () => {
       <div className="mt-6 text-center">
         <p className="text-sm text-tx-muted">
           Forgot your password?{' '}
-          <button className="text-primary hover:text-primary font-medium">
+          <button className="-my-3 py-3 text-primary hover:text-primary font-medium">
             Reset it here
           </button>
         </p>
       </div>
 
-      <p className="text-center text-xs text-tx-muted mt-6">
-        Budget Drive Protocol
-      </p>
+      <AppName />
     </AuthPageShell>
   );
 };

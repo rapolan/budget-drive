@@ -48,6 +48,7 @@ import { StatusLabel } from '@/components/common/StatusLabel';
 import { pillLook } from '@/components/common/pieceLook';
 import { Tabs, type TabItem } from '@/components/common/Tabs';
 import { tabPanel } from '@/components/common/tabPanel';
+import { logProblem } from '@/utils/logProblem';
 
 type TabType = 'details' | 'progress' | 'enrollments' | 'history';
 
@@ -121,7 +122,7 @@ interface StudentModalProps {
   // reversal on the Enrollments tab (§67; internally "close-out"). The
   // server gates every one of these routes too.
   canCloseOut?: boolean;
-  // Owner/admin/staff: the Balance box (and Record payment / History).
+  // Owner/admin/staff: the Balance box (and Take a payment / History).
   canSeeMoney?: boolean;
   /** Gets the focus when the button that opened the form is gone. */
   fallbackRef?: React.RefObject<HTMLElement | null>;
@@ -721,7 +722,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       }
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Create student error:', error);
+      logProblem('Create student error:', error);
     },
   });
 
@@ -740,7 +741,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       }
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Create student with guardian error:', error);
+      logProblem('Create student with guardian error:', error);
     },
   });
 
@@ -781,7 +782,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       // error (section 91). Anything else is still logged for debugging.
       const status = error.response?.status;
       if (status !== undefined && status >= 400 && status < 500) return;
-      console.error('Update student error:', error);
+      logProblem('Update student error:', error);
     },
   });
 
@@ -804,7 +805,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       handleResetGuardianSelection();
     },
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Link guardian error:', error);
+      logProblem('Link guardian error:', error);
     },
   });
 
@@ -812,7 +813,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     mutationFn: (guardianId: string) => guardiansApi.unlinkFromStudent(student!.id, guardianId),
     onSuccess: () => invalidateGuardianQueries(),
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Unlink guardian error:', error);
+      logProblem('Unlink guardian error:', error);
     },
   });
 
@@ -821,7 +822,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
       guardiansApi.updateRelationship(student!.id, guardianId, relationship),
     onSuccess: () => invalidateGuardianQueries(),
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Update guardian relationship error:', error);
+      logProblem('Update guardian relationship error:', error);
     },
   });
 
@@ -829,7 +830,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     mutationFn: (guardianId: string) => guardiansApi.setPrimary(student!.id, guardianId),
     onSuccess: () => invalidateGuardianQueries(),
     onError: (error: Error & { response?: { data?: { error?: string } } }) => {
-      console.error('Set primary guardian error:', error);
+      logProblem('Set primary guardian error:', error);
     },
   });
 
@@ -1116,7 +1117,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
   });
 
   // The one "Mark fees paid" of the app: every unpaid fee from the bar above
-  // the tabs ('all'), or the one beside "Record payment".
+  // the tabs ('all'), or the one beside "Take a payment".
   const [markingFeesPaid, setMarkingFeesPaid] = useState<string | null>(null);
   // Read from the signed-in role here, not from props, so the modal behaves
   // the same wherever it is opened (Students, Dashboard, Classroom roster).
@@ -3040,7 +3041,7 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
                                 type="button"
                                 onClick={() => setMarkingFeesPaid(flag.id)}
                               >
-                                Record payment
+                                Take a payment
                               </Button>
                             )}
                             {canManageFees && waivingFeeFlagId !== flag.id && (

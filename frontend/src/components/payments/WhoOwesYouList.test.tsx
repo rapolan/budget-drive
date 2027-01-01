@@ -47,33 +47,33 @@ function renderList(onSelectStudent = vi.fn(), onRecordPayment = vi.fn(), canMan
   return { onSelectStudent, onRecordPayment };
 }
 
-describe('WhoOwesYouList - row-level "Record payment" button (payments-actions, item 3)', () => {
-  it('renders a visible "Record payment" button on each row', async () => {
+describe('WhoOwesYouList - row-level "Take a payment" button (payments-actions, item 3)', () => {
+  it('renders a visible "Take a payment" button on each row', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [row({ studentId: 's1', studentName: 'Student One' }), row({ studentId: 's2', studentName: 'Student Two' })],
     });
 
     renderList();
 
-    expect(await screen.findAllByRole('button', { name: /record payment/i })).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: /take a payment/i })).toHaveLength(2);
   });
 
-  it('clicking "Record payment" calls onRecordPayment with that row, not onSelectStudent', async () => {
+  it('clicking "Take a payment" calls onRecordPayment with that row, not onSelectStudent', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [row()] });
     const { onSelectStudent, onRecordPayment } = renderList();
 
-    const button = await screen.findByRole('button', { name: /record payment/i });
+    const button = await screen.findByRole('button', { name: /take a payment/i });
     fireEvent.click(button);
 
     expect(onRecordPayment).toHaveBeenCalledWith(expect.objectContaining({ studentId: 'student-1' }));
     expect(onSelectStudent).not.toHaveBeenCalled();
   });
 
-  it('clicking "Record payment" does not also trigger the row click (stopPropagation)', async () => {
+  it('clicking "Take a payment" does not also trigger the row click (stopPropagation)', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [row()] });
     const { onSelectStudent, onRecordPayment } = renderList();
 
-    const button = await screen.findByRole('button', { name: /record payment/i });
+    const button = await screen.findByRole('button', { name: /take a payment/i });
     fireEvent.click(button);
 
     expect(onRecordPayment).toHaveBeenCalledTimes(1);
@@ -159,7 +159,7 @@ describe('WhoOwesYouList - payment arrangement badge (payments-adjustments)', ()
   });
 });
 
-// owner/admin get a "More" (⋯) menu per row - Record payment, Drop student
+// owner/admin get a "More" (⋯) menu per row - Take a payment, Drop student
 // (still enrolled) or Write off (already dropped or completed), each only
 // when the server says it applies. Never Delete here.
 describe('WhoOwesYouList - the owner/admin "More" menu', () => {
@@ -190,32 +190,32 @@ describe('WhoOwesYouList - the owner/admin "More" menu', () => {
     return { user, menu, items: within(menu).getAllByRole('menuitem').map((i) => i.textContent) };
   }
 
-  it('is not shown to staff and other roles (they keep the Record payment button only)', async () => {
+  it('is not shown to staff and other roles (they keep the Take a payment button only)', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled, closedOut] });
     renderList(vi.fn(), vi.fn(), false);
-    expect(await screen.findAllByRole('button', { name: /record payment/i })).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: /take a payment/i })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
   });
 
-  it('still enrolled: Record payment and Drop student - no Write off, no Delete', async () => {
+  it('still enrolled: Take a payment and Drop student - no Write off, no Delete', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
     renderList(vi.fn(), vi.fn(), true);
     const { items } = await openMenu('Still Enrolled');
-    expect(items).toEqual(['Record payment', 'Drop student']);
+    expect(items).toEqual(['Take a payment', 'Drop student']);
   });
 
-  it('already dropped: Record payment and Write off - no Drop student, no Delete', async () => {
+  it('already dropped: Take a payment and Write off - no Drop student, no Delete', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [closedOut] });
     renderList(vi.fn(), vi.fn(), true);
     const { items } = await openMenu('Closed Out');
-    expect(items).toEqual(['Record payment', 'Write off']);
+    expect(items).toEqual(['Take a payment', 'Write off']);
   });
 
-  it('Record payment from the menu calls onRecordPayment, never opens the history', async () => {
+  it('Take a payment from the menu calls onRecordPayment, never opens the history', async () => {
     (paymentsApi.getWhoOwesYou as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [stillEnrolled] });
     const { onSelectStudent, onRecordPayment } = renderList(vi.fn(), vi.fn(), true);
     const { user, menu } = await openMenu('Still Enrolled');
-    await user.click(within(menu).getByRole('menuitem', { name: 'Record payment' }));
+    await user.click(within(menu).getByRole('menuitem', { name: 'Take a payment' }));
     expect(onRecordPayment).toHaveBeenCalledWith(stillEnrolled);
     expect(onSelectStudent).not.toHaveBeenCalled();
   });

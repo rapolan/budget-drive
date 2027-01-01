@@ -99,7 +99,7 @@ describe('Stock section (§74)', () => {
     renderSection('staff');
     expect(await screen.findByText(/10 received/)).toBeInTheDocument();
     expect(screen.getByText(/5 in office/)).toBeInTheDocument();
-    expect(screen.getByText(/1 issued before BDP/)).toBeInTheDocument();
+    expect(screen.getByText(/1 issued before this app/)).toBeInTheDocument();
     expect(screen.getByText('Adds up')).toBeInTheDocument();
   });
 

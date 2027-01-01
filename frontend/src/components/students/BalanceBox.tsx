@@ -37,7 +37,7 @@ const TONE_CLASSES: Record<BalanceTone, string> = {
  * "Paid ahead $X" for an active student and "You owe them $X credit" once
  * they are Dropped or Completed. This is where a dropped (or completed)
  * student's money is settled after they leave:
- *   - Record payment (owner/admin/staff);
+ *   - Take a payment (owner/admin/staff);
  *   - Refund credit, when credit is held (owner/admin);
  *   - Write off, when the student is Dropped or Completed and owes
  *     (owner/admin - the server's same rule, writeOffAvailable);
@@ -86,7 +86,7 @@ export const BalanceBox = React.forwardRef<HTMLElement, BalanceBoxProps>(functio
       <div className="flex flex-wrap items-center gap-2">
         {!archived && (
           <Button type="button" variant="primary" onClick={() => setRecording(true)}>
-            Record payment
+            Take a payment
           </Button>
         )}
         {canRefund && (

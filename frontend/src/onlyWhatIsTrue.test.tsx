@@ -139,7 +139,7 @@ describe('the parts that are about BSV', () => {
     expect((await screen.findByText('Gross Earnings')).nextElementSibling).toHaveTextContent('$210.00');
     expect(screen.getByText('Net Earnings').nextElementSibling).toHaveTextContent('$210.00');
     expect(screen.getByText('Total Lessons').nextElementSibling).toHaveTextContent('3');
-    expect(screen.queryByText(/BDP fees|0\.00000000/i)).toBeNull();
+    expect(screen.queryByText(/(BDP|app) fees|0\.00000000/i)).toBeNull();
     expect(everything()).not.toMatch(FORBIDDEN);
   });
 
@@ -147,7 +147,7 @@ describe('the parts that are about BSV', () => {
     auth.role = 'owner';
     await open('/notification-history');
     expect(await screen.findByText('Total Sent')).toBeInTheDocument();
-    expect(everything()).not.toMatch(/BDP fee|every 5 minutes/i);
+    expect(everything()).not.toMatch(/(BDP|app) fee|every 5 minutes/i);
     expect(everything()).not.toMatch(FORBIDDEN);
   });
 

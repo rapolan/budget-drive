@@ -753,7 +753,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
   });
 
-  it('a row\'s "Record payment" button opens PaymentModal directly, pre-filled, without opening the history modal first (item 3)', async () => {
+  it('a row\'s "Take a payment" button opens PaymentModal directly, pre-filled, without opening the history modal first (item 3)', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [student({ id: 'student-owing', fullName: 'Owing Student', paymentSummary: { totalPaid: 0, outstandingBalance: 250, paymentStatus: 'unpaid', creditBalance: 0 } })],
     });
@@ -775,13 +775,13 @@ describe('Payments page - payments-phase1: who owes you', () => {
     renderPage();
     // "Owing Student" also matches the Payments table/card row's own
     // accessible name - the WhoOwesYouList row is the one that actually
-    // contains a "Record payment" button (the table/card row doesn't use
+    // contains a "Take a payment" button (the table/card row doesn't use
     // that label - it has "Add payment").
     await screen.findAllByRole('button', { name: /owing student/i });
     const row = screen
       .getAllByRole('button', { name: /owing student/i })
-      .find((el) => within(el).queryByRole('button', { name: /record payment/i }))!;
-    const recordPaymentButton = within(row).getByRole('button', { name: /record payment/i });
+      .find((el) => within(el).queryByRole('button', { name: /take a payment/i }))!;
+    const recordPaymentButton = within(row).getByRole('button', { name: /take a payment/i });
     fireEvent.click(recordPaymentButton);
 
     expect(await screen.findByRole('heading', { name: 'Take a payment' })).toBeInTheDocument();
@@ -789,7 +789,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     expect(screen.queryByRole('dialog', { name: /^Payments of/ })).not.toBeInTheDocument();
   });
 
-  it('clicking a row\'s "Record payment" button does not also trigger the row click (stopPropagation)', async () => {
+  it('clicking a row\'s "Take a payment" button does not also trigger the row click (stopPropagation)', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [student({ id: 'student-owing', fullName: 'Owing Student' })],
     });
@@ -812,8 +812,8 @@ describe('Payments page - payments-phase1: who owes you', () => {
     await screen.findAllByRole('button', { name: /owing student/i });
     const row = screen
       .getAllByRole('button', { name: /owing student/i })
-      .find((el) => within(el).queryByRole('button', { name: /record payment/i }))!;
-    const recordPaymentButton = within(row).getByRole('button', { name: /record payment/i });
+      .find((el) => within(el).queryByRole('button', { name: /take a payment/i }))!;
+    const recordPaymentButton = within(row).getByRole('button', { name: /take a payment/i });
     fireEvent.click(recordPaymentButton);
 
     await screen.findByRole('heading', { name: 'Take a payment' });
