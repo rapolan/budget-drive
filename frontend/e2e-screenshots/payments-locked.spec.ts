@@ -100,7 +100,7 @@ for (const [i, role] of (['owner', 'admin', 'staff'] as const).entries())
         const page = await open(browser, '/payments', role, width);
         await page.getByPlaceholder(/^Search by name/i).fill(student);
         await page.getByRole('button', { name: `View payment history for ${student}` }).filter({ visible: true }).first().click();
-        await button(page, 'Record payment').or(button(page, 'Record Payment')).filter({ visible: true }).last().click();
+        await button(page, 'Take a payment').filter({ visible: true }).last().click();
         await page.locator('[name=amount]').fill('25');
         await button(page, 'Check').click();
         await page.locator('[name=notes]').fill('Marked note');

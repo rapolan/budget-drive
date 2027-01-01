@@ -154,3 +154,41 @@ describe('TimeOffManager - existing time off shows the friendly label', () => {
     expect(getTimeOffReasonLabel(null)).toBe('—');
   });
 });
+
+describe('TimeOffManager - deleting', () => {
+  const ask = async () => {
+    vi.mocked(schedulingApi.getInstructorTimeOff).mockResolvedValue([timeOffRow({ isApproved: false })]);
+    render(<TimeOffManager instructorId={INSTRUCTOR_ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    return screen.getByRole('dialog', { name: 'Delete this time off request?' });
+  };
+
+  it("asks in the app's own window, and says which one it is about", async () => {
+    const question = await ask();
+    expect(question).toHaveClass('window-glass');
+    expect(question).toHaveTextContent('Vacation, Jul 1, 2099 to Jul 3, 2099');
+    expect(schedulingApi.deleteTimeOff).not.toHaveBeenCalled();
+  });
+
+  it('Keep deletes nothing', async () => {
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Keep' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(schedulingApi.deleteTimeOff).not.toHaveBeenCalled();
+  });
+
+  it('Delete deletes it, once on a double press', async () => {
+    vi.mocked(schedulingApi.deleteTimeOff).mockResolvedValue(undefined as never);
+    const yes = within(await ask()).getByRole('button', { name: 'Delete' });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(schedulingApi.deleteTimeOff).mock.calls).toEqual([['time-off-1']]);
+  });
+
+  it('a refusal is said in the question', async () => {
+    vi.mocked(schedulingApi.deleteTimeOff).mockRejectedValue({ response: { data: { error: 'Already approved' } } });
+    const question = await ask();
+    fireEvent.click(within(question).getByRole('button', { name: 'Delete' }));
+    expect(await within(question).findByRole('alert')).toHaveTextContent('Already approved');
+  });
+});

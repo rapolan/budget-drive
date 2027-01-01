@@ -157,7 +157,7 @@ describe('Payments page - row click opens the existing history detail (item 1)',
     const row = within(await findTable()).getByText('Test Student').closest('tr')!;
     fireEvent.click(row);
 
-    expect(await screen.findByText('Payment History')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
   });
 
   it('clicking an action button inside the row does not also trigger the row click', async () => {
@@ -172,7 +172,7 @@ describe('Payments page - row click opens the existing history detail (item 1)',
     // Add Payment modal opens (has its own "Close modal" button), not the
     // history one.
     await waitFor(() => expect(screen.getByRole('button', { name: /close modal/i })).toBeInTheDocument());
-    expect(screen.queryByText('Payment History')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /^Payments of/ })).not.toBeInTheDocument();
   });
 });
 
@@ -464,7 +464,7 @@ describe('Payments page - reference number visible in history (item 5)', () => {
     // /view payment history/i; either one opens the same modal.
     fireEvent.click(within(await findTable()).getAllByRole('button', { name: /view payment history/i })[0]);
 
-    expect(await screen.findByText('Payment History')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
     expect((await screen.findAllByText('SQ-4521')).length).toBeGreaterThan(0);
   });
 });
@@ -750,7 +750,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     expect(within(row).getByText(/Last paid \$50\.00 on 2026-07-01/)).toBeInTheDocument();
 
     fireEvent.click(row);
-    expect(await screen.findByText('Payment History')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
   });
 
   it('a row\'s "Record payment" button opens PaymentModal directly, pre-filled, without opening the history modal first (item 3)', async () => {
@@ -784,9 +784,9 @@ describe('Payments page - payments-phase1: who owes you', () => {
     const recordPaymentButton = within(row).getByRole('button', { name: /record payment/i });
     fireEvent.click(recordPaymentButton);
 
-    expect(await screen.findByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Take a payment' })).toBeInTheDocument();
     // The history modal must NOT have opened as an intermediate step.
-    expect(screen.queryByText('Payment History')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /^Payments of/ })).not.toBeInTheDocument();
   });
 
   it('clicking a row\'s "Record payment" button does not also trigger the row click (stopPropagation)', async () => {
@@ -816,9 +816,9 @@ describe('Payments page - payments-phase1: who owes you', () => {
     const recordPaymentButton = within(row).getByRole('button', { name: /record payment/i });
     fireEvent.click(recordPaymentButton);
 
-    await screen.findByRole('heading', { name: 'Record Payment' });
+    await screen.findByRole('heading', { name: 'Take a payment' });
     // Only the payment modal opened - not also the history modal.
-    expect(screen.queryByText('Payment History')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /^Payments of/ })).not.toBeInTheDocument();
   });
 
   it('resolves a "who owes you" row by fetching the student by id when not already in the loaded list, and shows an error toast if that fetch fails (item 5)', async () => {
@@ -846,7 +846,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     fireEvent.click(row);
 
     await waitFor(() => expect(studentsApi.getById).toHaveBeenCalledWith('student-not-loaded'));
-    expect(await screen.findByText('Payment History')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
   });
 
   it('shows an error toast when the not-in-list student fetch fails, and does not open any modal', async () => {
@@ -872,7 +872,7 @@ describe('Payments page - payments-phase1: who owes you', () => {
     fireEvent.click(row);
 
     expect(await screen.findByText('Could not load this student')).toBeInTheDocument();
-    expect(screen.queryByText('Payment History')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /^Payments of/ })).not.toBeInTheDocument();
   });
 });
 
@@ -958,7 +958,7 @@ describe('Payments page - payments-phase1: CSV export', () => {
 });
 
 describe('Payments page - payments-actions: record payment from history, and view student record', () => {
-  it('"Record payment" in the history modal closes the history and opens PaymentModal for the same student', async () => {
+  it('"Take a payment" in the payments window closes the history and opens PaymentModal for the same student', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [student({ paymentSummary: { totalPaid: 50, outstandingBalance: 50, paymentStatus: 'partial', creditBalance: 0 } })],
     });
@@ -967,13 +967,13 @@ describe('Payments page - payments-actions: record payment from history, and vie
     renderPage();
     const row = within(await findTable()).getByText('Test Student').closest('tr')!;
     fireEvent.click(row);
-    const historyHeading = await screen.findByText('Payment History');
+    const historyHeading = await screen.findByRole('dialog', { name: /^Payments of/ });
     const historyModal = historyHeading.closest('[role="dialog"]')!;
 
-    fireEvent.click(within(historyModal as HTMLElement).getByRole('button', { name: /record payment/i }));
+    fireEvent.click(within(historyModal as HTMLElement).getByRole('button', { name: 'Take a payment' }));
 
-    expect(await screen.findByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
-    expect(screen.queryByText('Payment History')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Take a payment' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /^Payments of/ })).not.toBeInTheDocument();
   });
 
   it('"View student record" opens their own page', async () => {
@@ -985,7 +985,7 @@ describe('Payments page - payments-actions: record payment from history, and vie
     renderPage();
     const row = within(await findTable()).getByText('Test Student').closest('tr')!;
     fireEvent.click(row);
-    await screen.findByText('Payment History');
+    await screen.findByRole('dialog', { name: /^Payments of/ });
 
     fireEvent.click(screen.getByRole('button', { name: /view student record/i }));
 
@@ -1139,7 +1139,7 @@ describe('Payments page - phone number search (item 6)', () => {
 });
 
 describe('Payments page - full keyboard access (item 7)', () => {
-  it('pressing Enter on a focused table row opens Payment History', async () => {
+  it('pressing Enter on a focused table row opens the payments', async () => {
     (studentsApi.getAll as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: [student({ paymentSummary: { totalPaid: 50, outstandingBalance: 50, paymentStatus: 'partial', creditBalance: 0 } })],
     });
@@ -1151,7 +1151,7 @@ describe('Payments page - full keyboard access (item 7)', () => {
     row.focus();
     fireEvent.keyDown(row, { key: 'Enter' });
 
-    expect(await screen.findByText('Payment History')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
   });
 
   it('every icon-only row action button has an accessible name', async () => {
@@ -1206,7 +1206,7 @@ describe('Payments page - mobile layout (item 8)', () => {
     fireEvent.click(screen.getByRole('button', { name: /actions for test student/i }));
     fireEvent.click(await screen.findByText('Add payment'));
 
-    expect(await screen.findByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Take a payment' })).toBeInTheDocument();
     expect(screen.queryByText('View history')).not.toBeInTheDocument();
   });
 
@@ -1221,7 +1221,7 @@ describe('Payments page - mobile layout (item 8)', () => {
     fireEvent.click(screen.getByRole('button', { name: /actions for test student/i }));
     fireEvent.click(await screen.findByText('View history'));
 
-    expect(await screen.findByText('Payment History')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: /^Payments of/ })).toBeInTheDocument();
   });
 });
 

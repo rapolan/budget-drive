@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/common/Button';
+import { PageGlow } from '@/components/layout/PageGlow';
 import { FocusTrap } from './FocusTrap';
 import { StudentSearch } from './StudentSearch';
 
@@ -31,6 +32,7 @@ export const SearchScreen: React.FC<{
   const free = useFreeScreen();
   return (
     <div data-modal className="fixed inset-0 z-50 bg-appbg">
+      <PageGlow />
       <FocusTrap
         label="Find a student"
         onEscape={onClose}

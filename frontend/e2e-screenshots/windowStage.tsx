@@ -27,6 +27,14 @@ import { PaymentRowActionsSheet } from '@/components/payments/PaymentRowActionsS
 import { RefundCreditDialog } from '@/components/payments/RefundCreditDialog';
 import { RefundDialog } from '@/components/payments/RefundDialog';
 import { VoidDialog } from '@/components/payments/VoidDialog';
+import { CertificateView } from '@/components/certificates/CertificateView';
+import { CertificateStockSection } from '@/components/certificates/stock/CertificateStockSection';
+import { stockPermissionsFor } from '@/components/certificates/stock/stockPermissions';
+import { StudentEditPanel, type EditPart } from '@/components/students/edit/StudentEditPanel';
+import { CallPanel } from '@/components/students/overview/CallPanel';
+import { FilterPanel } from '@/components/students/overview/FilterPanel';
+import { FinishDialog } from '@/components/students/overview/FinishDialog';
+import { HoursElsewhereSheet } from '@/components/students/overview/HoursElsewhereSheet';
 import { DeleteStudentDialog } from '@/components/students/DeleteStudentDialog';
 import { DropStudentDialog } from '@/components/students/DropStudentDialog';
 import { StudentModal } from '@/components/students/StudentModal';
@@ -70,7 +78,23 @@ const none = { current: null };
 const nothing = () => {};
 const when = 'Wednesday, December 30, 10:15 AM to 12:15 PM';
 
+const edit = (part: EditPart, addGuardian = false) => <StudentEditPanel part={part} addGuardian={addGuardian} student={onRecord} today="2026-12-30" held={{ current: false }} back={{ current: nothing }} fallbackRef={none} onClose={nothing} onSaved={nothing} />;
+const stock = <CertificateStockSection permissions={stockPermissionsFor('owner')} />;
+
 export const WINDOWS: Record<string, React.ReactElement> = {
+  'edit-contact': edit('contact'),
+  'edit-contact-guardian': edit('contact', true),
+  'edit-permit': edit('permit'),
+  'edit-notes': edit('notes'),
+  'hours-elsewhere': <HoursElsewhereSheet student={onRecord} enrollmentId="btw-long" today="2026-12-30" fallbackRef={none} onClose={nothing} onSaved={nothing} />,
+  finish: <FinishDialog name={LONG} enrollmentId="btw-long" program="Behind the wheel" short={{ words: ['Maximiliana-Alexandra has 3 of 6 driving hours.', "A minor can't get the DMV certificate before 6 hours."], button: 'Complete with 3 of 6 hours' }} fallbackRef={none} onClose={nothing} onDone={nothing} />,
+  call: <CallPanel student={{ ...onRecord, noShowAlert: true, nextStep: 'call' }} view={{ name: LONG, line: 'No lesson booked for three weeks', bold: 'line' } as any} today="2026-12-30" followUp canWrite fallbackRef={none} onClose={nothing} onSaved={nothing} onOpenStudent={nothing} />,
+  filters: <FilterPanel filters={{ status: 'active', program: '', sort: 'name' } as any} counts={undefined} onChange={nothing} onClear={nothing} fallbackRef={none} onClose={nothing} />,
+  'stock-receive': stock,
+  'stock-hand-out': stock,
+  'stock-return': stock,
+  'stock-lost': stock,
+  certificate: <CertificateView certificateId="cert-long" onClose={nothing} />,
   ask: <Ask question="Are you sure you want to delete this instructor?" no="Cancel" yes="Delete" onNo={nothing} onYes={nothing}>{`${LONG} is taken off this record, and the other students keep what they have.`}</Ask>,
   drop: <DropStudentDialog student={student} onClose={nothing} />,
   delete: <DeleteStudentDialog student={student} onClose={nothing} onOpenStudentRecord={nothing} />,
@@ -130,7 +154,20 @@ const paid = (i: number) => ({
   adjustments: i % 3 === 1 ? [{ id: `a${i}`, adjustmentType: 'refund', amount: '234.56', reasonCode: 'other', note: 'Paid twice for the same lesson, by the mother and by the father', refundMethod: 'bank_transfer', createdAtDateLocal: '2026-12-15', createdByName: TEACHER, balanceAfter: 98999.99 }] : [],
 });
 /** What the server answers for them. */
+const counts = { inOffice: 45, withInstructor: 5, issued: 0, issuedBeforeBdp: 0, voided: 0, lostStolen: 0 };
+const serials = Array.from({ length: 8 }, (_, i) => ({ serialNumber: `CS721000${i + 1}`, expectedVersion: 1, formType: 'DL_400D', heldSince: '2026-12-01', daysHeld: 29, heldTooLong: false, pendingApproval: false }));
+/** What has to be pressed before the window is there: these belong to the Stock screen. */
+export const PRESS: Record<string, string[]> = {
+  'stock-receive': ['Receive forms'], 'stock-hand-out': ['Hand out'], 'stock-return': ['Return to office'], 'stock-lost': ['Serials', 'Select CS7210001', 'Mark 1 lost or stolen'],
+};
 export const ANSWERS: Record<string, unknown> = {
+  '/certificate-stock': {
+    batches: [{ id: 'b-long', formType: 'DL_400D', firstSerial: 'CS7210001', lastSerial: 'CS7210050', quantity: 50, receivedOn: '2026-11-03', receivedByName: TEACHER, createdAt: '2026-11-03T18:00:00.000Z', counts, addsUp: true }],
+    withInstructors: [{ instructorId: 'i-long', instructorName: TEACHER, count: 8, heldTooLongCount: 0, serials }], heldTooLongDays: 45, totals: { received: 50, ...counts },
+  },
+  '/certificate-stock/next': serials,
+  '/certificate-stock/batches/b-long/serials': serials.map((one) => ({ ...one, state: 'in_office', instructorName: null, heldSince: null, stateOn: null, note: null })),
+  '/certificates/cert-long': { id: 'cert-long', serialNumber: 'CS7210001', formType: 'DL_400D', issueDateLocal: 'December 30, 2026', completionDateLocal: 'December 30, 2026', school: { businessName: 'National City School of Safe and Defensive Driving' }, student: { fullName: LONG }, instructor: { fullName: TEACHER } },
   '/students/s-long/close-out': {
     studentId: 's-long', studentName: LONG, available: true, unavailableReason: null, pastLessonsKept: 14,
     enrollmentsToWithdraw: [{ id: 'a', programType: 'driver_education' }, { id: 'b', programType: 'driver_training' }],

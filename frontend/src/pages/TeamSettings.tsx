@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { usersApi } from '@/api/users';
-import { UserPlus, MoreVertical, Shield, Clock, CheckCircle2, Copy, Check, KeyRound, UserMinus, Mail, ArrowLeftRight } from 'lucide-react';
+import { UserPlus, Shield, Clock, CheckCircle2, Copy, Check, KeyRound, UserMinus, Mail, ArrowLeftRight } from 'lucide-react';
+import { ActionMenu, type ActionMenuItem } from '@/components/common/ActionMenu';
 import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
 import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
@@ -182,27 +182,10 @@ export const TeamSettings: React.FC = () => {
 };
 
 /**
- * "More actions" dropdown for a team member row. The menu is rendered via
- * a portal into document.body, positioned from the trigger button's own
- * getBoundingClientRect() - NOT as an `absolute` child of the table's row,
- * because the table's outer container uses `overflow-hidden` (needed for
- * its own rounded-corner clipping), which cut off the dropdown for any row
- * near the bottom of the table before it could fully open. Rendering
- * outside that DOM/overflow context via a portal is the fix; the
- * open/close/outside-click mechanics are its own. Each item's visibility follows the task's stated rules:
- * Resend invite only for 'invited' users; Remove and Change role never for
- * the caller's own row or for the tenant's owner (an admin viewing an
- * owner's row shouldn't see options they'd be blocked from using anyway,
- * the same "don't show what you can't do" pattern already used for Reset
- * Password).
- *
- * The menu closes (rather than repositions) on scroll - it's a short-lived
- * transient control, not something a user scrolls while keeping open, so
- * closing on scroll avoids the jank/complexity of tracking the trigger's
- * position on every scroll event for no real benefit.
+ * The "More actions" menu of a team member. Resend invite is only for somebody
+ * who was invited; Remove and Change role never for the caller's own row or for
+ * the owner: nobody is shown what the server would refuse.
  */
-const MENU_WIDTH = 208; // w-52
-
 const MoreActionsMenu = ({
   user,
   currentUser,
@@ -218,61 +201,6 @@ const MoreActionsMenu = ({
   onRemove: () => void;
   onResendInvite: () => void;
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const openMenu = () => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (rect) {
-      // Right-aligned under the button, matching the old `right-0 top-full`
-      // placement, but computed from real viewport coordinates (`fixed`
-      // positioning) instead of an `absolute` offset inside a clipped
-      // ancestor.
-      setMenuPosition({ top: rect.bottom + 4, left: rect.right - MENU_WIDTH });
-    }
-    setIsOpen(true);
-  };
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        menuRef.current && !menuRef.current.contains(target) &&
-        triggerRef.current && !triggerRef.current.contains(target)
-      ) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false);
-    };
-    // Closes on scroll anywhere (capture phase catches scrolling inside the
-    // table's own overflow container, not just window-level scroll).
-    const handleScroll = () => setIsOpen(false);
-
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', handleScroll, true);
-    window.addEventListener('resize', handleScroll);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('scroll', handleScroll, true);
-      window.removeEventListener('resize', handleScroll);
-    };
-  }, [isOpen]);
-
-  const runAndClose = (action: () => void) => {
-    // First, so that a window it opens gives the focus back there.
-    triggerRef.current?.focus({ preventScroll: true });
-    action();
-    setIsOpen(false);
-  };
-
   const isSelf = user.id === currentUser?.id;
   const isOwner = user.role === 'owner';
   const isInvited = user.membershipStatus === 'invited';
@@ -289,81 +217,14 @@ const MoreActionsMenu = ({
   const showRemove = !isSelf && !isOwner && !outranksCaller;
   const showResendInvite = isInvited && !outranksCaller;
 
-  if (!showResetPassword && !showChangeRole && !showRemove && !showResendInvite) {
-    return null;
-  }
-
-  return (
-    <>
-      <Button
-        ref={triggerRef}
-        variant="ghost"
-        size="sm"
-        aria-label="More actions"
-        title="More actions"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (isOpen) {
-            setIsOpen(false);
-          } else {
-            openMenu();
-          }
-        }}
-      >
-        <MoreVertical className="h-5 w-5" />
-      </Button>
-
-      {isOpen && menuPosition && createPortal(
-        <div
-          ref={menuRef}
-          style={{ position: 'fixed', top: menuPosition.top, left: menuPosition.left, width: MENU_WIDTH }}
-          className="bg-surface rounded-lg shadow-2xl border border-edge overflow-hidden z-50"
-        >
-          {showResetPassword && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); runAndClose(onResetPassword); }}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-tx-primary hover:bg-surface2 transition-colors"
-            >
-              <KeyRound className="h-4 w-4" />
-              Reset password
-            </button>
-          )}
-          {showChangeRole && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); runAndClose(onChangeRole); }}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-tx-primary hover:bg-surface2 transition-colors"
-            >
-              <ArrowLeftRight className="h-4 w-4" />
-              Change role
-            </button>
-          )}
-          {showResendInvite && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); runAndClose(onResendInvite); }}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-tx-primary hover:bg-surface2 transition-colors"
-            >
-              <Mail className="h-4 w-4" />
-              Resend invite
-            </button>
-          )}
-          {showRemove && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); runAndClose(onRemove); }}
-              className="flex items-center gap-2 w-full px-3 py-2 text-sm text-status-danger-text hover:bg-status-danger-bg transition-colors"
-            >
-              <UserMinus className="h-4 w-4" />
-              Remove from team
-            </button>
-          )}
-        </div>,
-        document.body
-      )}
-    </>
-  );
+  const icon = 'h-4 w-4 shrink-0';
+  const items: ActionMenuItem[] = [
+    ...(showResetPassword ? [{ key: 'reset-password', label: 'Reset password', icon: <KeyRound className={icon} aria-hidden="true" />, onSelect: onResetPassword }] : []),
+    ...(showChangeRole ? [{ key: 'change-role', label: 'Change role', icon: <ArrowLeftRight className={icon} aria-hidden="true" />, onSelect: onChangeRole }] : []),
+    ...(showResendInvite ? [{ key: 'resend-invite', label: 'Resend invite', icon: <Mail className={icon} aria-hidden="true" />, onSelect: onResendInvite }] : []),
+    ...(showRemove ? [{ key: 'remove', label: 'Remove from team', icon: <UserMinus className={icon} aria-hidden="true" />, onSelect: onRemove, destructive: true }] : []),
+  ];
+  return <ActionMenu label="More actions" items={items} />;
 };
 
 /** What the server has just made, to copy and give to somebody. */

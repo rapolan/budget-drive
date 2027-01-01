@@ -230,7 +230,7 @@ describe.each(['owner', 'admin', 'staff'] as HomeRole[])('what %s can do in the 
     expect(note).toHaveValue('Bring glasses');
     fireEvent.change(note, { target: { value: 'New note' } });
     expect(within(beside).getByDisplayValue('512 Third Ave, Chula Vista, CA 91910')).toBeInTheDocument();
-    press('Admin details', beside);
+    press('More details', beside);
     press('Save changes', beside);
     await waitFor(() => expect(sent(`PUT /lessons/${lesson.id}`)).toHaveLength(1));
     expect(sent(`PUT /lessons/${lesson.id}`)[0].body).toEqual({

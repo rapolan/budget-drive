@@ -44,7 +44,7 @@ const menuWidth = (rem: number) => Math.min(rem * (parseFloat(getComputedStyle(d
  *   between items; Escape closes and returns focus to the trigger; Tab
  *   closes. WAI-ARIA menu-button roles (aria-haspopup, aria-expanded,
  *   role=menu/menuitem).
- * - Phones: a 44px trigger and 44px rows (touch targets), and the menu is
+ * - The glass of the "…" menus (§126), with rows of at least 44px, and the menu is
  *   kept inside the viewport horizontally and flips above the trigger when
  *   there isn't room below.
  * - Rendered in a portal with fixed positioning (the same reason as
@@ -52,7 +52,7 @@ const menuWidth = (rem: number) => Math.min(rem * (parseFloat(getComputedStyle(d
  *   or resize it follows its trigger, and closes once the trigger is off
  *   screen.
  */
-export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, children, variant = 'ghost', className = 'h-11 w-11 !p-0 sm:h-10 sm:w-10' }) => {
+export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, children, variant = 'ghost', className = 'h-11 w-11 !p-0' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -60,7 +60,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, children, 
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
   const menuId = useId();
-  const rem = items.some((item) => item.detail) ? 15 : 12;
+  const rem = items.some((item) => item.detail) ? 17 : 14;
 
   const computePosition = useCallback(() => {
     const rect = triggerRef.current?.getBoundingClientRect();
@@ -68,7 +68,7 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, children, 
     const width = menuWidth(rem);
     const maxLeft = window.innerWidth - width - VIEWPORT_MARGIN;
     const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.right - width, maxLeft));
-    const estimatedHeight = items.reduce((sum, item) => sum + (item.detail ? 56 : 44), 10);
+    const estimatedHeight = items.reduce((sum, item) => sum + (item.detail ? 60 : 48), 18);
     if (window.innerHeight - rect.bottom < estimatedHeight && rect.top > estimatedHeight) {
       setPosition({ bottom: window.innerHeight - rect.top + 4, left });
     } else {
@@ -193,50 +193,52 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ label, items, children, 
             onKeyDown={onMenuKeyDown}
             onClick={(e) => e.stopPropagation()}
             style={{ position: 'fixed', top: position.top, bottom: position.bottom, left: position.left, width: `${rem}rem`, maxHeight: window.innerHeight - (position.top ?? position.bottom ?? 0) - VIEWPORT_MARGIN }}
-            className="z-[60] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-lg border border-edge bg-surface py-1 shadow-2xl"
+            className="glass menu-glass menu-in z-[60] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-[26px] !border-edge-glass/60 p-2 dark:!border-edge-glass/10"
           >
-            {items.map((item, index) => {
-              const shared = {
-                role: 'menuitem',
-                tabIndex: index === activeIndex ? 0 : -1,
-                'data-testid': `action-menu-${item.key}`,
-                onClick: () => {
-                  // First, so that a window it opens gives the focus back there.
-                  close(true);
-                  item.onSelect?.();
-                },
-                className: `flex min-h-[44px] w-full items-center gap-2 px-3 text-left text-sm transition-colors focus:outline-none ${
-                  item.destructive
-                    ? 'text-status-danger-text hover:bg-status-danger-bg focus:bg-status-danger-bg'
-                    : 'text-tx-secondary hover:bg-surface2 focus:bg-surface2'
-                }`,
-              };
-              const words = (
-                <>
-                  {item.icon}
-                  {item.detail ? (
-                    <span className="min-w-0 break-words py-1.5">
-                      <span className="block font-medium text-tx-primary">{item.label}</span>
-                      <span className="block">{item.detail}</span>
-                    </span>
-                  ) : (
-                    item.label
-                  )}
-                </>
-              );
-              const ref = (el: HTMLElement | null) => {
-                itemRefs.current[index] = el;
-              };
-              return item.href ? (
-                <a key={item.key} ref={ref} href={item.href} {...(item.href.startsWith('http') && { target: '_blank', rel: 'noopener noreferrer' })} {...shared}>
-                  {words}
-                </a>
-              ) : (
-                <button key={item.key} ref={ref} type="button" {...shared}>
-                  {words}
-                </button>
-              );
-            })}
+            <div role="none" className="menu-card rounded-[20px] shadow-sm">
+              {items.map((item, index) => {
+                const shared = {
+                  role: 'menuitem',
+                  tabIndex: index === activeIndex ? 0 : -1,
+                  'data-testid': `action-menu-${item.key}`,
+                  onClick: () => {
+                    // First, so that a window it opens gives the focus back there.
+                    close(true);
+                    item.onSelect?.();
+                  },
+                  className: `flex min-h-[48px] w-full items-center gap-3 rounded-[20px] px-4 text-left text-[0.9375rem] font-semibold leading-5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                    item.destructive
+                      ? 'text-status-danger-text hover:bg-status-danger-bg focus:bg-status-danger-bg'
+                      : 'text-tx-primary hover:bg-accent-soft focus:bg-accent-soft'
+                  }`,
+                };
+                const words = (
+                  <>
+                    {item.icon}
+                    {item.detail ? (
+                      <span className="min-w-0 break-words py-2">
+                        <span className="block">{item.label}</span>
+                        <span className="block text-sm font-normal text-tx-secondary">{item.detail}</span>
+                      </span>
+                    ) : (
+                      item.label
+                    )}
+                  </>
+                );
+                const ref = (el: HTMLElement | null) => {
+                  itemRefs.current[index] = el;
+                };
+                return item.href ? (
+                  <a key={item.key} ref={ref} href={item.href} {...(item.href.startsWith('http') && { target: '_blank', rel: 'noopener noreferrer' })} {...shared}>
+                    {words}
+                  </a>
+                ) : (
+                  <button key={item.key} ref={ref} type="button" {...shared}>
+                    {words}
+                  </button>
+                );
+              })}
+            </div>
           </div>,
           document.body
         )}

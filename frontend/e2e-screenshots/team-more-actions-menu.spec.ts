@@ -61,10 +61,10 @@ test('the More actions menu opens and shows all four options for an ordinary tea
 
   await row.getByRole('button', { name: /more actions/i }).click();
 
-  await expect(page.getByRole('button', { name: /^reset password$/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /change role/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /resend invite/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /remove from team/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /change role/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /resend invite/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /remove from team/i })).toBeVisible();
 
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/more-actions-menu-open-light.png' });
 
@@ -72,7 +72,7 @@ test('the More actions menu opens and shows all four options for an ordinary tea
   await page.getByRole('button', { name: /^team$/i }).click();
   const rowDark = page.locator('tr', { hasText: TEAMMATE_EMAIL });
   await rowDark.getByRole('button', { name: /more actions/i }).click();
-  await expect(page.getByRole('button', { name: /^reset password$/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).toBeVisible();
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/more-actions-menu-open-dark.png' });
   await setTheme(page, 'light');
 });
@@ -85,7 +85,7 @@ test('Reset Password works from the menu (moved from the removed standalone butt
 
   const row = page.locator('tr', { hasText: TEAMMATE_EMAIL });
   await row.getByRole('button', { name: /more actions/i }).click();
-  await page.getByRole('button', { name: /^reset password$/i }).click();
+  await page.getByRole('menuitem', { name: /^reset password$/i }).click();
 
   await expect(page.getByText(/password reset/i)).toBeVisible();
   const passwordField = page.getByLabel(/temporary password/i);
@@ -99,7 +99,7 @@ test('Reset Password works from the menu (moved from the removed standalone butt
   // Confirm there is no standalone key-icon Reset Password button anywhere
   // else on the page any more - the menu is the ONLY way to reset a
   // password now.
-  await expect(page.getByRole('button', { name: /^reset password$/i })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).toHaveCount(0);
 });
 
 test('Change role: promotes the teammate from staff to admin, and back', async ({ page, request }) => {
@@ -117,7 +117,7 @@ test('Change role: promotes the teammate from staff to admin, and back', async (
   await page.getByRole('button', { name: /^team$/i }).click();
   const row = page.locator('tr', { hasText: TEAMMATE_EMAIL });
   await row.getByRole('button', { name: /more actions/i }).click();
-  await page.getByRole('button', { name: /change role/i }).click();
+  await page.getByRole('menuitem', { name: /change role/i }).click();
 
   await expect(page.getByText(/change role for/i)).toBeVisible();
   await page.getByLabel(/^role$/i).selectOption('admin');
@@ -283,7 +283,7 @@ test('Resend invite fixes the known 500: re-inviting an already-invited email no
   await page.getByRole('button', { name: /^team$/i }).click();
   const row = page.locator('tr', { hasText: stillInvitedEmail });
   await row.getByRole('button', { name: /more actions/i }).click();
-  await page.getByRole('button', { name: /resend invite/i }).click();
+  await page.getByRole('menuitem', { name: /resend invite/i }).click();
 
   await expect(page.getByText(/invite resent/i)).toBeVisible();
   const linkField = page.getByLabel(/invite link/i);
@@ -322,7 +322,7 @@ test('Remove from team: removes access, and the endpoint rejects the removed use
   await page.getByRole('button', { name: /^team$/i }).click();
   const row = page.locator('tr', { hasText: removeMeEmail });
   await row.getByRole('button', { name: /more actions/i }).click();
-  await page.getByRole('button', { name: /remove from team/i }).click();
+  await page.getByRole('menuitem', { name: /remove from team/i }).click();
 
   await expect(page.getByText(/remove.*from the team\?/i)).toBeVisible();
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/more-actions-remove-confirm.png' });
@@ -349,5 +349,5 @@ test('guardrail: cannot remove yourself, and Resend invite never appears for an 
   await page.getByRole('button', { name: /^team$/i }).click();
   const activeRow = page.locator('tr', { hasText: 'marcus.webb@example.com' });
   await activeRow.getByRole('button', { name: /more actions/i }).click();
-  await expect(page.getByRole('button', { name: /resend invite/i })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /resend invite/i })).toHaveCount(0);
 });

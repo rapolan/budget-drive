@@ -114,8 +114,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 // Regression coverage for the nested-modal sizing bug: AddStudentPanel
-// used to render StudentModal INSIDE its own ModalShell (max-w-lg),
-// clamping StudentModal's own ModalShell (max-w-2xl, sized for the full
+// used to render StudentModal INSIDE its own window (max-w-lg),
+// clamping StudentModal's own window (max-w-2xl, sized for the full
 // create form) to the smaller width. CohortRoster now owns which single
 // surface is mounted - switching to "New student" closes AddStudentPanel
 // and mounts StudentModal as a sibling, never both at once.

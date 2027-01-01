@@ -55,7 +55,7 @@ async function open(browser: Browser, url: string, { width, scheme = 'light', vi
   await expect(page.locator('main .animate-pulse')).toHaveCount(0);
   const more = page.getByRole('button', { name: 'Show more' });
   while (await more.isVisible()) {
-    await more.click();
+    await more.click({ timeout: 2000 }).catch(() => {}); // the last page may just have come
     await page.waitForLoadState('networkidle');
   }
   return page;

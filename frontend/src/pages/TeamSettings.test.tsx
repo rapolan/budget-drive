@@ -231,7 +231,7 @@ describe('TeamSettings admin-initiated password reset', () => {
 
     const row = (await screen.findByText('teammate@example.com')).closest('tr')!;
     await openMenuForRow(row, user);
-    await user.click(screen.getByRole('button', { name: /^reset password$/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^reset password$/i }));
 
     expect(usersApi.resetPassword).toHaveBeenCalledWith('user-2');
     const passwordField = await screen.findByLabelText<HTMLInputElement>(/temporary password/i);
@@ -271,7 +271,7 @@ describe('TeamSettings admin-initiated password reset', () => {
     // The teammate's row still has a working menu with Reset Password.
     const teammateRow = screen.getByText('teammate@example.com').closest('tr')!;
     await openMenuForRow(teammateRow, userEvent.setup());
-    expect(screen.getByRole('button', { name: /^reset password$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /^reset password$/i })).toBeInTheDocument();
   });
 });
 
@@ -288,7 +288,7 @@ describe('TeamSettings change role', () => {
 
     const row = (await screen.findByText('teammate@example.com')).closest('tr')!;
     await user.click(within(row).getByRole('button', { name: /more actions/i }));
-    await user.click(screen.getByRole('button', { name: /change role/i }));
+    await user.click(screen.getByRole('menuitem', { name: /change role/i }));
 
     await screen.findByText(/change role for teammate person/i);
     await user.selectOptions(screen.getByLabelText('Role'), 'admin');
@@ -305,10 +305,10 @@ describe('TeamSettings change role', () => {
 
     const row = (await screen.findByText('teammate@example.com')).closest('tr')!;
     await userEvent.setup().click(within(row).getByRole('button', { name: /more actions/i }));
-    expect(screen.queryByRole('button', { name: /change role/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /change role/i })).not.toBeInTheDocument();
     // The rest of the staff member's menu is still there.
-    expect(screen.getByRole('button', { name: /^reset password$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /remove from team/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /^reset password$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /remove from team/i })).toBeInTheDocument();
   });
 
   it('an admin sees no actions at all on an owner\'s or another admin\'s row (§72)', async () => {
@@ -336,13 +336,13 @@ describe('TeamSettings change role', () => {
 
     const adminRow = (await screen.findByText('admin2@example.com')).closest('tr')!;
     await user.click(within(adminRow).getByRole('button', { name: /more actions/i }));
-    expect(screen.getByRole('button', { name: /change role/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /change role/i })).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
     const ownerRow = screen.getByText('owner2@example.com').closest('tr')!;
     await user.click(within(ownerRow).getByRole('button', { name: /more actions/i }));
-    expect(screen.queryByRole('button', { name: /change role/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /remove from team/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /change role/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /remove from team/i })).not.toBeInTheDocument();
   });
 
   it('Change role is never offered for the caller\'s own row', async () => {
@@ -377,7 +377,7 @@ describe('TeamSettings remove from team', () => {
 
     const row = (await screen.findByText('teammate@example.com')).closest('tr')!;
     await user.click(within(row).getByRole('button', { name: /more actions/i }));
-    await user.click(screen.getByRole('button', { name: /remove from team/i }));
+    await user.click(screen.getByRole('menuitem', { name: /remove from team/i }));
 
     await screen.findByText(/remove teammate person from the team\?/i);
     await user.click(screen.getByRole('button', { name: /^remove$/i }));
@@ -394,7 +394,7 @@ describe('TeamSettings remove from team', () => {
 
     const row = (await screen.findByText('owner@example.com')).closest('tr')!;
     await userEvent.setup().click(within(row).getByRole('button', { name: /more actions/i }));
-    expect(screen.queryByRole('button', { name: /remove from team/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /remove from team/i })).not.toBeInTheDocument();
   });
 });
 
@@ -412,7 +412,7 @@ describe('TeamSettings resend invite', () => {
 
     const row = (await screen.findByText('pending@example.com')).closest('tr')!;
     await user.click(within(row).getByRole('button', { name: /more actions/i }));
-    await user.click(screen.getByRole('button', { name: /resend invite/i }));
+    await user.click(screen.getByRole('menuitem', { name: /resend invite/i }));
 
     expect(usersApi.resendInvite).toHaveBeenCalledWith('user-3');
     const linkField = await screen.findByLabelText<HTMLInputElement>(/invite link/i);
@@ -427,6 +427,6 @@ describe('TeamSettings resend invite', () => {
 
     const row = (await screen.findByText('teammate@example.com')).closest('tr')!;
     await userEvent.setup().click(within(row).getByRole('button', { name: /more actions/i }));
-    expect(screen.queryByRole('button', { name: /resend invite/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /resend invite/i })).not.toBeInTheDocument();
   });
 });

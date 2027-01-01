@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { guardiansApi } from '@/api';
 import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
+import { WindowCard } from '@/components/common/GlassWindow';
 import { useSendOnce } from '@/hooks/useSendOnce';
 import type { GuardianRelationship, LinkedGuardian } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
@@ -20,7 +21,7 @@ const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.s
 
 /** `saved`: something on this page was just saved while it stayed open. */
 export const EditGuardianForm: React.FC<GuardianPageProps & { guardian: LinkedGuardian; saved: boolean }> = ({ guardian, saved, ...page }) => {
-  const { student, guardians, minor, onDone, onBack, onClose, fallbackRef } = page;
+  const { student, guardians, minor, onDone, onBack, fallbackRef } = page;
   const name = guardianName(guardian);
   // Who else it changes for: said before anything can be saved.
   const family = useQuery({ queryKey: ['guardians', guardian.id, 'students'], queryFn: () => guardiansApi.getStudentsForGuardian(guardian.id) });
@@ -66,32 +67,34 @@ export const EditGuardianForm: React.FC<GuardianPageProps & { guardian: LinkedGu
     <>
       <PanelForm
         title={`Edit ${name}`} of={`For ${studentName(student)}`} save="Save guardian"
-        formRef={form.formRef} onSubmit={form.submit} onClose={onClose} onCancel={onBack} onBack={onBack} saving={form.saving || sending || family.isPending} problem={form.problem || failed}
+        formRef={form.formRef} onSubmit={form.submit} onCancel={onBack} onBack={onBack} saving={form.saving || sending || family.isPending} problem={form.problem || failed}
       >
         {(others.length > 0 || family.isError) && (
-          <p className="break-words rounded-xl border border-status-warning-border bg-status-warning-bg px-3.5 py-2.5 text-sm font-medium text-status-warning-text">
+          <WindowCard className="!text-tx-primary">
             {others.length > 0
               ? `Also the guardian of ${and(others)}. A new name, phone or email changes for them too.`
               : 'If a brother or sister has the same guardian, a new name, phone or email changes for them too.'}
-          </p>
+          </WindowCard>
         )}
-        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-          <Field label="First name" autoCapitalize="words" {...form.field('firstName')} />
-          <Field label="Last name" autoCapitalize="words" {...form.field('lastName')} />
-        </div>
-        <Field label="Phone" type="tel" inputMode="tel" {...phone} onChange={(value) => setPhone(formatPhoneNumber(value))} />
-        <Field label="Email" type="email" inputMode="email" autoCapitalize="none" {...form.field('email')} />
-        <Choice label="Relationship" {...form.field('relationship')}>
-          <option value="">Not chosen</option>
-          {RELATIONSHIPS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-        </Choice>
-        <div className="space-y-3 border-t border-edge pt-4">
+        <WindowCard className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+            <Field label="First name" autoCapitalize="words" {...form.field('firstName')} />
+            <Field label="Last name" autoCapitalize="words" {...form.field('lastName')} />
+          </div>
+          <Field label="Phone" type="tel" inputMode="tel" {...phone} onChange={(value) => setPhone(formatPhoneNumber(value))} />
+          <Field label="Email" type="email" inputMode="email" autoCapitalize="none" {...form.field('email')} />
+          <Choice label="Relationship" {...form.field('relationship')}>
+            <option value="">Not chosen</option>
+            {RELATIONSHIPS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </Choice>
+        </WindowCard>
+        <WindowCard className="space-y-3">
           <div className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-2">
             {guardian.isPrimary ? (
               <p tabIndex={-1} data-primary className="rounded text-[15px] text-tx-primary focus:outline-none">The primary guardian, called first.</p>
             ) : (
               <Button
-                variant="secondary" className="!text-tx-primary" disabled={sending}
+                variant="secondary" className="!text-[15px] !text-tx-primary" disabled={sending}
                 onClick={() => now(() => guardiansApi.setPrimary(student.id, guardian.id), () => {
                   form.formRef.current?.querySelector<HTMLElement>('h2')?.focus();
                   onDone(`${name} is now the primary guardian`, guardian.id, true);
@@ -103,10 +106,10 @@ export const EditGuardianForm: React.FC<GuardianPageProps & { guardian: LinkedGu
             {saved && <SavedMark />}
           </div>
           <div>
-            <Button variant="secondary" className="!text-status-danger-text" disabled={only || sending} onClick={() => setRemoving(true)}>Remove from {student.firstName || studentName(student)}</Button>
+            <Button variant="secondary" className="!text-[15px] !text-status-danger-text" disabled={only || sending} onClick={() => setRemoving(true)}>Remove from {student.firstName || studentName(student)}</Button>
             {only && <p className="mt-1.5 text-sm text-tx-secondary">A minor needs at least one guardian. Add another one first.</p>}
           </div>
-        </div>
+        </WindowCard>
       </PanelForm>
       {removing && (
         <Ask

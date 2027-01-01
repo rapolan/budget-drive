@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, FileText, Package, Send, Undo2, X, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Package, Send, Undo2, ShieldAlert } from 'lucide-react';
 import { certificateStockApi, instructorsApi } from '@/api';
 import {
   FORM_TYPE_LABELS,
@@ -15,7 +15,10 @@ import {
   type StockFormType,
   type StockState,
 } from '@/api/certificateStock';
-import { Button, EmptyState, LoadingSpinner, ModalShell, NumberInput } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, NumberInput } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { apiErrorCode, apiErrorMessage } from '@/utils/apiErrorMessage';
 import { formatCalendarDate } from '@/utils/timeFormat';
 import { useTenant } from '@/contexts/TenantContext';
@@ -422,35 +425,22 @@ const BatchSerials: React.FC<{ batchId: string; permissions: StockPermissions; o
 // Dialogs
 // ---------------------------------------------------------------------------
 
-const DialogHeader: React.FC<{ title: string; onClose: () => void }> = ({ title, onClose }) => (
-  <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-    <h2 className="text-lg font-semibold text-tx-primary">{title}</h2>
-    <button
-      type="button"
-      onClick={onClose}
-      className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-      aria-label="Close"
-    >
-      <X className="h-5 w-5" />
-    </button>
-  </div>
-);
+/** Serial numbers stand in the letters where 0 and O, 1 and I are easy to tell apart. */
+const SERIAL_FIELD = `${WINDOW_FIELD} font-mono`;
+const TWO = 'grid grid-cols-1 gap-3 sm:grid-cols-2';
+const TICK = 'h-5 w-5 shrink-0 accent-primary focus:outline-none';
 
-const ErrorBox: React.FC<{ message: string }> = ({ message }) => (
-  <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-    <p className="text-sm text-status-danger-text">{message}</p>
-  </div>
-);
-
-const inputClass = 'w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface';
+/** What has just come at the end of a window that may be scrolled. */
+const intoView = (element: HTMLElement | null) => void element?.scrollIntoView?.({ block: 'nearest' });
 
 /** Receive a batch (owner/admin): shows the count before anything is saved. */
 const ReceiveDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ onClose, onDone }) => {
   const { tenantNow } = useTenant();
+  const [openedOn] = React.useState(() => tenantNow?.today ?? '');
   const [formType, setFormType] = React.useState<StockFormType>('DL_400D');
   const [firstSerial, setFirstSerial] = React.useState('');
   const [lastSerial, setLastSerial] = React.useState('');
-  const [receivedOn, setReceivedOn] = React.useState(() => tenantNow?.today ?? '');
+  const [receivedOn, setReceivedOn] = React.useState(openedOn);
   const [hasBefore, setHasBefore] = React.useState(false);
   const [beforeFirst, setBeforeFirst] = React.useState('');
   const [beforeLast, setBeforeLast] = React.useState('');
@@ -464,6 +454,7 @@ const ReceiveDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
   });
   const preview = useMutation({ mutationFn: () => certificateStockApi.previewBatch(input()) });
   const save = useMutation({ mutationFn: () => certificateStockApi.receiveBatch(input()), onSuccess: onDone });
+  const sendOnce = useSendOnce();
   // Any change to the range invalidates the count shown.
   const edited = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
@@ -471,26 +462,32 @@ const ReceiveDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
   };
 
   return (
-    <ModalShell maxWidth="max-w-lg">
-      <DialogHeader title="Receive certificate forms" onClose={onClose} />
-      <form
-        className="px-6 py-5 space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (preview.data) save.mutate();
-          else preview.mutate();
-        }}
-      >
+    <GlassWindow
+      title="Receive certificate forms"
+      width="lg"
+      onClose={onClose}
+      saving={save.isPending}
+      dirty={Boolean(firstSerial || lastSerial || beforeFirst || beforeLast || hasBefore) || formType !== 'DL_400D' || receivedOn !== openedOn}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (preview.data) sendOnce(() => save.mutateAsync());
+        else preview.mutate();
+      }}
+      footer={
+        <>
+          <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={preview.isPending || save.isPending} disabled={!firstSerial.trim() || !lastSerial.trim() || !receivedOn}>
+            {preview.data ? `Add ${preview.data.quantity} forms` : 'Check count'}
+          </Button>
+        </>
+      }
+    >
+      <WindowCard className="space-y-3">
         <div>
-          <label htmlFor="receive-form-type" className="block text-xs font-medium text-tx-secondary mb-1">
-            Form type
-          </label>
-          <select
-            id="receive-form-type"
-            value={formType}
-            onChange={(e) => edited(setFormType)(e.target.value as StockFormType)}
-            className={inputClass}
-          >
+          <label htmlFor="receive-form-type" className={WINDOW_LABEL}>Form type</label>
+          <select id="receive-form-type" value={formType} onChange={(e) => edited(setFormType)(e.target.value as StockFormType)} className={WINDOW_FIELD}>
             {STOCK_FORM_TYPES.map((f) => (
               <option key={f} value={f}>
                 {FORM_TYPE_LABELS[f]}
@@ -498,70 +495,55 @@ const ReceiveDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
             ))}
           </select>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className={TWO}>
           <div>
-            <label htmlFor="receive-first" className="block text-xs font-medium text-tx-secondary mb-1">
-              First serial
-            </label>
-            <input id="receive-first" value={firstSerial} onChange={(e) => edited(setFirstSerial)(e.target.value)} placeholder="CS7210001" className={`${inputClass} font-mono`} />
+            <label htmlFor="receive-first" className={WINDOW_LABEL}>First serial</label>
+            <input id="receive-first" value={firstSerial} onChange={(e) => edited(setFirstSerial)(e.target.value)} placeholder="CS7210001" className={SERIAL_FIELD} />
           </div>
           <div>
-            <label htmlFor="receive-last" className="block text-xs font-medium text-tx-secondary mb-1">
-              Last serial
-            </label>
-            <input id="receive-last" value={lastSerial} onChange={(e) => edited(setLastSerial)(e.target.value)} placeholder="CS7210050" className={`${inputClass} font-mono`} />
+            <label htmlFor="receive-last" className={WINDOW_LABEL}>Last serial</label>
+            <input id="receive-last" value={lastSerial} onChange={(e) => edited(setLastSerial)(e.target.value)} placeholder="CS7210050" className={SERIAL_FIELD} />
           </div>
         </div>
         <div>
-          <label htmlFor="receive-date" className="block text-xs font-medium text-tx-secondary mb-1">
-            Date received
-          </label>
-          <input id="receive-date" type="date" value={receivedOn} onChange={(e) => edited(setReceivedOn)(e.target.value)} className={inputClass} />
+          <label htmlFor="receive-date" className={WINDOW_LABEL}>Date received</label>
+          <input id="receive-date" type="date" value={receivedOn} onChange={(e) => edited(setReceivedOn)(e.target.value)} className={WINDOW_FIELD} />
         </div>
-        <div className="flex items-start gap-2">
-          <input id="receive-before" type="checkbox" checked={hasBefore} onChange={(e) => edited(setHasBefore)(e.target.checked)} className="mt-1 h-4 w-4" />
-          <label htmlFor="receive-before" className="text-sm text-tx-secondary">
-            Some of these were already issued on paper (before BDP)
-          </label>
-        </div>
+      </WindowCard>
+      <WindowCard className="space-y-3">
+        <label className={windowChoice(hasBefore)}>
+          <input type="checkbox" checked={hasBefore} onChange={(e) => edited(setHasBefore)(e.target.checked)} className={TICK} />
+          Some of these were already issued on paper (before BDP)
+        </label>
         {hasBefore && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className={TWO}>
             <div>
-              <label htmlFor="before-first" className="block text-xs font-medium text-tx-secondary mb-1">
-                Issued on paper: first
-              </label>
-              <input id="before-first" value={beforeFirst} onChange={(e) => edited(setBeforeFirst)(e.target.value)} className={`${inputClass} font-mono`} />
+              <label htmlFor="before-first" className={WINDOW_LABEL}>Issued on paper: first</label>
+              <input id="before-first" value={beforeFirst} onChange={(e) => edited(setBeforeFirst)(e.target.value)} className={SERIAL_FIELD} />
             </div>
             <div>
-              <label htmlFor="before-last" className="block text-xs font-medium text-tx-secondary mb-1">
-                Issued on paper: last
-              </label>
-              <input id="before-last" value={beforeLast} onChange={(e) => edited(setBeforeLast)(e.target.value)} className={`${inputClass} font-mono`} />
+              <label htmlFor="before-last" className={WINDOW_LABEL}>Issued on paper: last</label>
+              <input id="before-last" value={beforeLast} onChange={(e) => edited(setBeforeLast)(e.target.value)} className={SERIAL_FIELD} />
             </div>
           </div>
         )}
+      </WindowCard>
+      {/* Always there, so that a screen reader says the count when it comes. */}
+      <WindowCard aria-live="polite" className="space-y-1 empty:hidden">
         {preview.data && (
-          <div className="rounded-lg border border-edge bg-surface2 p-3 text-sm text-tx-primary" aria-live="polite">
-            <p>
-              <span className="font-semibold">{preview.data.quantity} forms</span> ({preview.data.firstSerial} to {preview.data.lastSerial})
+          <>
+            <p ref={intoView} className="text-tx-primary">
+              <span className="text-lg font-semibold leading-6">{preview.data.quantity} forms</span> (<span className="font-mono">{preview.data.firstSerial}</span> to <span className="font-mono">{preview.data.lastSerial}</span>)
               {preview.data.issuedBeforeBdpQuantity > 0 && `, ${preview.data.issuedBeforeBdpQuantity} of them already issued on paper`}.
             </p>
-            <p className="mt-1 text-xs text-tx-muted">A batch can&apos;t be changed or deleted once saved. Check the serials, then save.</p>
-          </div>
+            <p>A batch can&apos;t be changed or deleted once saved. Check the serials, then save.</p>
+          </>
         )}
-        {(preview.isError || save.isError) && (
-          <ErrorBox message={apiErrorMessage(save.error ?? preview.error, 'Could not add these forms. Nothing was saved.')} />
-        )}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={preview.isPending || save.isPending} disabled={!firstSerial.trim() || !lastSerial.trim() || !receivedOn}>
-            {preview.data ? `Add ${preview.data.quantity} forms` : 'Check count'}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      </WindowCard>
+      {(preview.isError || save.isError) && (
+        <WindowProblem>{apiErrorMessage(save.error ?? preview.error, 'Could not add these forms. Nothing was saved.')}</WindowProblem>
+      )}
+    </GlassWindow>
   );
 };
 
@@ -582,25 +564,37 @@ const HandOutDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
     onSuccess: onDone,
     onError: () => queryClient.invalidateQueries({ queryKey: ['certificate-stock', 'next'] }),
   });
+  const sendOnce = useSendOnce();
   const suggested = next.data ?? [];
 
   return (
-    <ModalShell maxWidth="max-w-lg">
-      <DialogHeader title="Hand out DL 400D forms" onClose={onClose} />
-      <form
-        className="px-6 py-5 space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          mutation.mutate();
-        }}
-      >
-        <p className="text-sm text-tx-secondary">Only behind-the-wheel (DL 400D) forms go out with instructors. DL 400B and 400C stay in the office.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="sm:col-span-2">
-            <label htmlFor="hand-out-instructor" className="block text-xs font-medium text-tx-secondary mb-1">
-              Instructor
-            </label>
-            <select id="hand-out-instructor" value={instructorId} onChange={(e) => setInstructorId(e.target.value)} className={inputClass}>
+    <GlassWindow
+      title="Hand out DL 400D forms"
+      width="lg"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={instructorId !== '' || count !== 5}
+      onSubmit={(e) => {
+        e.preventDefault();
+        sendOnce(() => mutation.mutateAsync());
+      }}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={mutation.isPending} disabled={!instructorId || suggested.length === 0}>
+            Hand out {suggested.length || ''}
+          </Button>
+        </>
+      }
+    >
+      <WindowCard className="space-y-3">
+        <p>Only behind-the-wheel (DL 400D) forms go out with instructors. DL 400B and 400C stay in the office.</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="min-w-0 sm:col-span-2">
+            <label htmlFor="hand-out-instructor" className={WINDOW_LABEL}>Instructor</label>
+            <select id="hand-out-instructor" value={instructorId} onChange={(e) => setInstructorId(e.target.value)} className={WINDOW_FIELD}>
               <option value="">Choose...</option>
               {instructors.map((i) => (
                 <option key={i.id} value={i.id}>
@@ -610,9 +604,7 @@ const HandOutDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
             </select>
           </div>
           <div>
-            <label htmlFor="hand-out-count" className="block text-xs font-medium text-tx-secondary mb-1">
-              How many
-            </label>
+            <label htmlFor="hand-out-count" className={WINDOW_LABEL}>How many</label>
             <NumberInput
               id="hand-out-count"
               min={1}
@@ -620,34 +612,26 @@ const HandOutDialog: React.FC<{ onClose: () => void; onDone: () => void }> = ({ 
               value={count}
               onValueChange={setCount}
               parse={(text) => Math.max(1, Math.min(100, Number(text) || 1))}
-              className={inputClass}
+              className={WINDOW_FIELD}
             />
           </div>
         </div>
-        <div>
-          <p className="text-xs font-medium text-tx-secondary mb-1">Next in the office</p>
-          {next.isLoading ? (
-            <LoadingSpinner />
-          ) : suggested.length === 0 ? (
-            <p className="text-sm text-tx-muted">No DL 400D forms are in the office.</p>
-          ) : (
-            <p className="text-sm font-mono text-tx-primary break-words">
-              {suggested.map((s) => s.serialNumber).join(', ')}
-              {suggested.length < count && <span className="font-sans text-tx-muted"> (only {suggested.length} left)</span>}
-            </p>
-          )}
-        </div>
-        {mutation.isError && <ErrorBox message={changedMessage(mutation.error, 'Could not hand out these forms. Nothing was changed.')} />}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={mutation.isPending} disabled={!instructorId || suggested.length === 0}>
-            Hand out {suggested.length || ''}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      </WindowCard>
+      <WindowCard>
+        <p className={WINDOW_LABEL}>Next in the office</p>
+        {next.isLoading ? (
+          <LoadingSpinner />
+        ) : suggested.length === 0 ? (
+          <p>No DL 400D forms are in the office.</p>
+        ) : (
+          <p className="break-words font-mono text-tx-primary">
+            {suggested.map((s) => s.serialNumber).join(', ')}
+            {suggested.length < count && <span className="font-sans text-tx-secondary"> (only {suggested.length} left)</span>}
+          </p>
+        )}
+      </WindowCard>
+      {mutation.isError && <WindowProblem>{changedMessage(mutation.error, 'Could not hand out these forms. Nothing was changed.')}</WindowProblem>}
+    </GlassWindow>
   );
 };
 
@@ -665,51 +649,55 @@ const ReturnDialog: React.FC<{
     onSuccess: onDone,
     onError: onChanged,
   });
+  const sendOnce = useSendOnce();
   return (
-    <ModalShell maxWidth="max-w-md">
-      <DialogHeader title={`Return forms from ${instructorName}`} onClose={onClose} />
-      <form
-        className="px-6 py-5 space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          mutation.mutate();
-        }}
-      >
-        <p className="text-sm text-tx-secondary">Tick the unused forms the instructor brought back.</p>
-        <ul className="space-y-1">
-          {serials.map((s) => (
-            <li key={s.serialNumber} className="flex items-center gap-2">
-              <input
-                id={`return-${s.serialNumber}`}
-                type="checkbox"
-                className="h-4 w-4"
-                checked={selected.has(s.serialNumber)}
-                onChange={() =>
-                  setSelected((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(s.serialNumber)) next.delete(s.serialNumber);
-                    else next.add(s.serialNumber);
-                    return next;
-                  })
-                }
-              />
-              <label htmlFor={`return-${s.serialNumber}`} className="font-mono text-sm text-tx-primary">
-                {s.serialNumber}
-              </label>
-            </li>
-          ))}
-        </ul>
-        {mutation.isError && <ErrorBox message={changedMessage(mutation.error, 'Could not return these forms. Nothing was changed.')} />}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
+    <GlassWindow
+      title={`Return forms from ${instructorName}`}
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={selected.size > 0}
+      onSubmit={(e) => {
+        e.preventDefault();
+        sendOnce(() => mutation.mutateAsync());
+      }}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={mutation.isPending} disabled={selected.size === 0}>
             Return {selected.size || ''} to office
           </Button>
-        </div>
-      </form>
-    </ModalShell>
+        </>
+      }
+    >
+      <WindowCard>
+        <p className="mb-2.5">Tick the unused forms the instructor brought back.</p>
+        <ul className="space-y-2">
+          {serials.map((s) => (
+            <li key={s.serialNumber}>
+              <label className={`${windowChoice(selected.has(s.serialNumber))} font-mono`}>
+                <input
+                  type="checkbox"
+                  className={TICK}
+                  checked={selected.has(s.serialNumber)}
+                  onChange={() =>
+                    setSelected((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(s.serialNumber)) next.delete(s.serialNumber);
+                      else next.add(s.serialNumber);
+                      return next;
+                    })
+                  }
+                />
+                {s.serialNumber}
+              </label>
+            </li>
+          ))}
+        </ul>
+      </WindowCard>
+      {mutation.isError && <WindowProblem>{changedMessage(mutation.error, 'Could not return these forms. Nothing was changed.')}</WindowProblem>}
+    </GlassWindow>
   );
 };
 
@@ -721,70 +709,66 @@ const LostStolenDialog: React.FC<{ serials: SerialRef[]; onClose: () => void; on
   onChanged,
 }) => {
   const { tenantNow } = useTenant();
-  const [lostOn, setLostOn] = React.useState(() => tenantNow?.today ?? '');
+  const [openedOn] = React.useState(() => tenantNow?.today ?? '');
+  const [lostOn, setLostOn] = React.useState(openedOn);
   const [note, setNote] = React.useState('');
   const [confirmed, setConfirmed] = React.useState(false);
   const mutation = useMutation({
     mutationFn: () => certificateStockApi.markLostStolen(serials, lostOn || null, note.trim() || null),
     onError: onChanged,
   });
+  const sendOnce = useSendOnce();
 
   if (mutation.isSuccess) {
     return (
-      <ModalShell maxWidth="max-w-md">
-        <DialogHeader title="Marked lost or stolen" onClose={onDone} />
-        <div className="px-6 py-5 space-y-4">
-          <p className="text-sm text-tx-primary">{mutation.data.message}</p>
-          <p className="text-sm text-tx-secondary">
-            Report the serial numbers to the DMV on the DL 803 for this batch. These forms can never be issued.
-          </p>
-          <div className="flex justify-end">
-            <Button onClick={onDone}>Done</Button>
-          </div>
-        </div>
-      </ModalShell>
+      <GlassWindow title="Marked lost or stolen" onClose={onDone} footer={<Button onClick={onDone}>Done</Button>}>
+        <WindowCard className="space-y-2">
+          <p className="text-tx-primary">{mutation.data.message}</p>
+          <p>Report the serial numbers to the DMV on the DL 803 for this batch. These forms can never be issued.</p>
+        </WindowCard>
+      </GlassWindow>
     );
   }
 
   return (
-    <ModalShell maxWidth="max-w-md">
-      <DialogHeader title={`Mark ${serials.length} form${serials.length === 1 ? '' : 's'} lost or stolen`} onClose={onClose} />
-      <form
-        className="px-6 py-5 space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          mutation.mutate();
-        }}
-      >
-        <p className="text-sm font-mono text-tx-primary break-words">{serials.map((s) => s.serialNumber).join(', ')}</p>
-        <div>
-          <label htmlFor="lost-date" className="block text-xs font-medium text-tx-secondary mb-1">
-            Date lost or stolen
-          </label>
-          <input id="lost-date" type="date" value={lostOn} onChange={(e) => setLostOn(e.target.value)} className={inputClass} />
-        </div>
-        <div>
-          <label htmlFor="lost-note" className="block text-xs font-medium text-tx-secondary mb-1">
-            What happened (required)
-          </label>
-          <input id="lost-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Stolen from car, police report #..." className={inputClass} />
-        </div>
-        <div className="flex items-start gap-2">
-          <input id="lost-confirm" type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1 h-4 w-4" />
-          <label htmlFor="lost-confirm" className="text-sm text-tx-secondary">
-            I understand this is final and must be reported to the DMV.
-          </label>
-        </div>
-        {mutation.isError && <ErrorBox message={changedMessage(mutation.error, 'Could not mark these forms. Nothing was changed.')} />}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
+    <GlassWindow
+      title={`Mark ${serials.length} form${serials.length === 1 ? '' : 's'} lost or stolen`}
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={note !== '' || confirmed || lostOn !== openedOn}
+      onSubmit={(e) => {
+        e.preventDefault();
+        sendOnce(() => mutation.mutateAsync());
+      }}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!lostOn || !note.trim() || !confirmed}>
             Mark lost or stolen
           </Button>
+        </>
+      }
+    >
+      <WindowCard>
+        <p className="break-words font-mono text-tx-primary">{serials.map((s) => s.serialNumber).join(', ')}</p>
+      </WindowCard>
+      <WindowCard className="space-y-3">
+        <div>
+          <label htmlFor="lost-date" className={WINDOW_LABEL}>Date lost or stolen</label>
+          <input id="lost-date" type="date" value={lostOn} onChange={(e) => setLostOn(e.target.value)} className={WINDOW_FIELD} />
         </div>
-      </form>
-    </ModalShell>
+        <div>
+          <label htmlFor="lost-note" className={WINDOW_LABEL}>What happened (required)</label>
+          <input id="lost-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Stolen from car, police report #..." className={WINDOW_FIELD} />
+        </div>
+        <label className={windowChoice(confirmed)}>
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className={TICK} />
+          I understand this is final and must be reported to the DMV.
+        </label>
+      </WindowCard>
+      {mutation.isError && <WindowProblem>{changedMessage(mutation.error, 'Could not mark these forms. Nothing was changed.')}</WindowProblem>}
+    </GlassWindow>
   );
 };

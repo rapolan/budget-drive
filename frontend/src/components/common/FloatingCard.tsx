@@ -11,7 +11,7 @@ interface FloatingCardProps {
   fallbackRef: React.RefObject<HTMLElement | null>;
   close: (event?: React.MouseEvent) => void;
   onArrows?: (event: React.KeyboardEvent<HTMLElement>) => void;
-  header: React.ReactNode;
+  header?: React.ReactNode;
   /** Stays in sight under what scrolls. */
   footer?: React.ReactNode;
   /** Its place on a wide screen. The page behind it is then left as it is, but a press on it still only closes the card. */
@@ -26,7 +26,6 @@ interface FloatingCardProps {
     /** A press beside it. Absent: it does nothing. */
     onOutside?: (event: React.MouseEvent) => void;
     onClickCapture: (event: React.MouseEvent) => void;
-    onSubmit?: (event: React.FormEvent) => void;
   };
   children: React.ReactNode;
 }
@@ -37,17 +36,10 @@ interface FloatingCardProps {
  * its header and its footer scrolls. The phone's Back is for the caller.
  */
 export const FloatingCard: React.FC<FloatingCardProps> = ({ label, panelId, fallbackRef, close, onArrows, header, footer, place, asWindow, children }) => {
-  const scrolls = 'min-h-0 overflow-y-auto overscroll-contain';
-  const content = asWindow ? (
+  const content = asWindow ? children : (
     <>
       {header}
-      {children && <div data-scrolls className={`${scrolls} relative space-y-3 px-4 pb-4 pt-0.5 ${footer ? '' : 'rounded-b-[27px]'}`}>{children}</div>}
-      {footer && <div data-buttons className="window-buttons shrink-0 rounded-b-[27px] p-4">{footer}</div>}
-    </>
-  ) : (
-    <>
-      {header}
-      <div className={`${scrolls} space-y-2.5 px-3 pt-0.5 ${footer ? 'pb-0.5' : 'rounded-b-[28px] pb-3'}`}>{children}</div>
+      <div className={`min-h-0 space-y-2.5 overflow-y-auto overscroll-contain px-3 pt-0.5 ${footer ? 'pb-0.5' : 'rounded-b-[28px] pb-3'}`}>{children}</div>
       {footer && <div className="shrink-0 px-3 pb-3 pt-2">{footer}</div>}
     </>
   );
@@ -64,7 +56,7 @@ export const FloatingCard: React.FC<FloatingCardProps> = ({ label, panelId, fall
           keepFocus={Boolean(asWindow)}
           className={`glass menu-glass pointer-events-auto flex min-h-0 w-full flex-col rounded-[28px] !border-edge-glass/60 dark:!border-edge-glass/10 ${asWindow ? `window-glass max-h-full ${asWindow.width}` : 'menu-in'}`}
         >
-          {asWindow?.onSubmit ? <form className="contents" onSubmit={asWindow.onSubmit}>{content}</form> : content}
+          {content}
         </FocusTrap>
       </div>
     </div>

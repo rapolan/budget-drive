@@ -1,9 +1,10 @@
 import React, { useId } from 'react';
 import type { OverviewCounts } from '@/api/students';
 import { Button } from '@/components/common/Button';
+import { GlassWindow, WindowCard } from '@/components/common/GlassWindow';
+import { WINDOW_LABEL } from '@/components/common/windowLook';
 import type { StudentLifecycleStatus } from '@/types';
 import { LIFECYCLE_STATUSES } from '@/utils/studentLifecycle';
-import { Sheet } from './Sheet';
 import { PROGRAMS, SORTS, type StudentFilters } from './filters';
 
 interface ChoiceProps<T extends string> {
@@ -18,13 +19,13 @@ interface ChoiceProps<T extends string> {
 const Choice = <T extends string>({ title, value, options, count, onChange }: ChoiceProps<T>) => {
   const id = useId();
   return (
-    <div role="group" aria-labelledby={id} className="mt-4">
-      <h3 id={id} className="mb-2 text-sm font-semibold text-tx-secondary">{title}</h3>
+    <WindowCard role="group" aria-labelledby={id}>
+      <h3 id={id} className={WINDOW_LABEL}>{title}</h3>
       <div className="flex flex-wrap gap-2">
         {options.map(([option, name]) => (
           <label
             key={option}
-            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-full border border-edge-strong px-4 text-sm font-medium text-tx-primary hover:bg-surface2 has-[:checked]:border-primary has-[:checked]:bg-accent-soft has-[:checked]:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface"
+            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-full border border-edge-strong px-4 text-[15px] font-medium text-tx-primary hover:bg-surface2 has-[:checked]:border-primary has-[:checked]:bg-accent-soft has-[:checked]:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-surface"
           >
             <input type="radio" name={id} checked={value === option} onChange={() => onChange(option)} className="sr-only" />
             {name}
@@ -32,7 +33,7 @@ const Choice = <T extends string>({ title, value, options, count, onChange }: Ch
           </label>
         ))}
       </div>
-    </div>
+    </WindowCard>
   );
 };
 
@@ -45,7 +46,18 @@ export const FilterPanel: React.FC<{
   onClose: () => void;
   fallbackRef: React.RefObject<HTMLElement | null>;
 }> = ({ filters, counts, onChange, onClear, onClose, fallbackRef }) => (
-  <Sheet title="Filters" onClose={onClose} fallbackRef={fallbackRef}>
+  <GlassWindow
+    title="Filters"
+    onClose={onClose}
+    justShows
+    fallbackRef={fallbackRef}
+    footer={
+      <>
+        <Button variant="secondary" onClick={onClear}>Clear</Button>
+        <Button onClick={onClose}>Done</Button>
+      </>
+    }
+  >
     <Choice<StudentLifecycleStatus>
       title="Show"
       value={filters.status}
@@ -55,9 +67,5 @@ export const FilterPanel: React.FC<{
     />
     <Choice title="Program" value={filters.program} options={PROGRAMS} onChange={(program) => onChange({ program })} />
     <Choice title="Sort by" value={filters.sort} options={SORTS} onChange={(sort) => onChange({ sort })} />
-    <div className="mt-6 flex justify-end gap-3">
-      <Button variant="secondary" onClick={onClear}>Clear</Button>
-      <Button onClick={onClose}>Done</Button>
-    </div>
-  </Sheet>
+  </GlassWindow>
 );

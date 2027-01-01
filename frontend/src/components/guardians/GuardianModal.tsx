@@ -191,7 +191,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
             </div>
 
             {!hasContact && (
-              <p className="text-xs text-status-danger-text">At least one of email or phone is required.</p>
+              <p className="text-sm text-status-danger-text">At least one of email or phone is required.</p>
             )}
 
       </WindowCard>
@@ -244,7 +244,7 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full">
                         <span className="min-w-0 font-medium text-tx-primary break-words [overflow-wrap:anywhere]">{s.fullName}</span>
                         {s.relationship && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-surface3 text-tx-secondary capitalize flex-shrink-0">
+                          <span className="text-sm px-2 py-0.5 rounded-full bg-surface3 text-tx-secondary capitalize flex-shrink-0">
                             {s.relationship.replace('_', ' ')}
                           </span>
                         )}
@@ -253,13 +253,13 @@ export const GuardianModal: React.FC<GuardianModalProps> = ({
                         )}
                       </div>
                       {s.email && (
-                        <span className="text-xs text-tx-secondary flex items-center gap-1">
+                        <span className="text-sm text-tx-secondary flex items-center gap-1">
                           <Mail className="h-3 w-3" />
                           {s.email}
                         </span>
                       )}
                       {!s.email && s.phone && (
-                        <span className="text-xs text-tx-secondary flex items-center gap-1">
+                        <span className="text-sm text-tx-secondary flex items-center gap-1">
                           <Phone className="h-3 w-3" />
                           {s.phone}
                         </span>

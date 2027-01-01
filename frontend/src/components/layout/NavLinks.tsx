@@ -41,13 +41,15 @@ export const GroupedLinks: React.FC<{
   groups: FrameNav['rest'];
   waiting: Waiting;
   onChoose: (event: React.MouseEvent) => void;
-}> = ({ groups, waiting, onChoose }) => {
+  /** The look of the card each group is on, in the phone's menu. */
+  card?: string;
+}> = ({ groups, waiting, onChoose, card }) => {
   const { pathname } = useLocation();
   return (
     <>
       {groups.map(({ label, items }) => (
-        <div key={label} className="mt-3">
-          <p className="px-3 pb-1 text-xs font-semibold text-tx-secondary">{label}</p>
+        <div key={label} className={card ?? 'mt-3'}>
+          <p className={`px-3 pb-1 text-sm ${card ? 'pt-2' : ''} font-semibold text-tx-secondary`}>{label}</p>
           {items.map((item) => {
             const Icon = item.icon;
             const selected = isAt(pathname, item.href);

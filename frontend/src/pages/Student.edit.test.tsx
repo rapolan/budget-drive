@@ -109,6 +109,36 @@ describe('each panel has its own fields only', () => {
     expect(box('Notes')).toHaveValue('Prefers mornings.');
   });
 
+  it.each(Object.keys(NAMES) as Part[])('%s is the glass window: the name under the title, fields on cards, buttons that stay', async (part) => {
+    const it = await edit(part);
+    expect(it).toHaveClass('window-glass');
+    expect(within(it).getByRole('heading', { level: 2, name: part }).nextElementSibling).toHaveTextContent('Mia Minor');
+    for (const field of it.querySelectorAll('input:not([type=checkbox]), textarea')) {
+      expect(field.closest('.window-card')).not.toBeNull();
+      expect(field).toHaveClass('min-h-[48px]', 'text-base');
+    }
+    const strip = it.querySelector<HTMLElement>('[data-buttons]')!;
+    expect(within(strip).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Save']);
+    expect(strip.closest('[data-scrolls]')).toBeNull();
+  });
+
+  it('on a phone the city has a row to itself, at home and at the pickup', async () => {
+    await edit('Contact and address');
+    for (const group of ['Home address', 'Pickup address']) expect(box('City', group).parentElement).toHaveClass('max-sm:col-span-2');
+  });
+
+  it('a guardian is a page of the same window, and what was typed before it is still there', async () => {
+    const it = await edit('Contact and address');
+    type(box('First name', 'Student'), 'Maya');
+    await press(button('Edit Bert Lee'));
+    expect(screen.getAllByRole('dialog')).toEqual([it]);
+    const page = it.querySelector<HTMLElement>('form:not([hidden])')!;
+    expect(within(page).getByRole('heading', { level: 2, name: 'Edit Bert Lee' })).toHaveFocus();
+    await press(within(page).getByRole('button', { name: 'Back to contact and address' }));
+    expect(screen.getAllByRole('dialog')).toEqual([it]);
+    expect(box('First name', 'Student')).toHaveValue('Maya');
+  });
+
   it('the keyboards of a phone, and nothing the browser remembers', async () => {
     const it = await edit('Contact and address');
     expect(box('Phone', 'Student')).toHaveAttribute('type', 'tel');
@@ -415,7 +445,6 @@ describe('every way out', () => {
     ['X', () => press(button('Close'))],
     ['Cancel', () => press(button('Cancel'))],
     ['Escape', () => user().keyboard('{Escape}')],
-    ['a click outside', () => press(screen.getByTestId('edit-backdrop'))],
   ];
   it.each(ways)('%s: just closes when nothing changed', async (_way, go) => {
     await edit('Notes');
@@ -439,6 +468,13 @@ describe('every way out', () => {
     // Opened again it is what is on file.
     await press(button('Edit notes'));
     expect(box('Notes')).toHaveValue('Prefers mornings.');
+  });
+
+  it('a press beside it does nothing: it is a form', async () => {
+    await edit('Notes');
+    fireEvent.click(screen.getByTestId('menu-veil'));
+    expect(panel('Notes')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: LEAVE })).toBeNull();
   });
 
   it("the phone's Back: closes the panel and nothing else, and asks when something is typed", async () => {

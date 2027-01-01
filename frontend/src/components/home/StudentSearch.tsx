@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { searchApi } from '@/api';
 import { Button } from '@/components/common/Button';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -71,7 +71,7 @@ export const StudentSearch: React.FC<{
 
   const box = (
     <>
-      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tx-primary" aria-hidden="true" />
+      <Search className={screen ? 'h-[18px] w-[18px] shrink-0' : 'pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-tx-primary'} aria-hidden="true" />
       <input
         ref={screen?.inputRef}
         {...SEARCH_FIELD}
@@ -91,8 +91,18 @@ export const StudentSearch: React.FC<{
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
         // 16px on a phone: below that Safari zooms in on the box.
-        className={`${screen ? 'h-12 text-base' : 'h-11 text-sm'} w-full rounded-full border border-edge-strong bg-surface/70 pl-10 pr-4 text-tx-primary placeholder:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+        className={
+          screen
+            ? '-my-px h-[44px] min-w-0 flex-1 border-none bg-transparent text-base text-tx-primary outline-none placeholder:text-tx-secondary focus:ring-0'
+            : 'h-11 w-full rounded-full border border-edge-strong bg-surface/70 pl-10 pr-4 text-sm text-tx-primary placeholder:text-tx-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+        }
       />
+      {screen && text && (
+        // The focus, and with it a phone's keyboard, stays in the box.
+        <Button variant="ghost" aria-label="Clear search" className="!w-11 shrink-0 !px-0" onMouseDown={(event) => event.preventDefault()} onClick={() => setText('')}>
+          <X className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
     </>
   );
   const status = (
@@ -119,7 +129,7 @@ export const StudentSearch: React.FC<{
               {student.name}
               {student.archivedAt && ' (archived)'}
             </p>
-            <p className={`${screen ? 'break-words text-sm' : 'truncate text-xs'} ${i === active ? 'text-primary' : 'text-tx-secondary'}`}>
+            <p className={`${screen ? 'break-words text-sm' : 'truncate text-sm'} ${i === active ? 'text-primary' : 'text-tx-secondary'}`}>
               {[student.phone, student.email].filter(Boolean).join(', ') || 'No phone or email'}
             </p>
           </li>
@@ -131,14 +141,15 @@ export const StudentSearch: React.FC<{
     return (
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center gap-2 pb-3">
-          <div className="relative min-w-0 flex-1">{box}</div>
+          {/* The same field as on the Students page. */}
+          <div className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-full border border-edge-strong bg-surface/60 pl-4 pr-1 text-tx-primary focus-within:ring-2 focus-within:ring-primary">{box}</div>
           {screen.close}
         </div>
         {status}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
           <div className="page-card overflow-hidden">
             {message && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm text-tx-secondary">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[15px] text-tx-secondary">
                 <p aria-hidden="true">{message}</p>
                 {current && isError && <Button variant="secondary" onClick={() => void refetch()}>Try again</Button>}
               </div>

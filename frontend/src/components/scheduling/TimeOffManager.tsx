@@ -3,7 +3,9 @@ import { schedulingApi } from '@/api';
 import { InstructorTimeOff } from '@/types';
 import { TIME_OFF_REASONS, getTimeOffReasonLabel } from '@/utils/timeOffReasons';
 import { parseLocalDate } from '@/utils/timeFormat';
+import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
+import { useSendOnce } from '@/hooks/useSendOnce';
 
 /**
  * A time-off start/end date is a DATE column - a calendar day with no time
@@ -33,6 +35,11 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
   const [timeOffs, setTimeOffs] = useState<InstructorTimeOff[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  /** The request the question is about. */
+  const [toDelete, setToDelete] = useState<InstructorTimeOff | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteProblem, setDeleteProblem] = useState<string | null>(null);
+  const sendOnce = useSendOnce();
   const [error, setError] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved'>('all');
@@ -150,17 +157,20 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this time off request?')) return;
-
+    setDeleting(true);
+    setDeleteProblem(null);
     try {
       setError(null);
       await schedulingApi.deleteTimeOff(id);
-      await loadTimeOffs();
-      onUpdate?.();
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to delete time off');
-      console.error('Error deleting time off:', err);
+      setDeleteProblem(err.response?.data?.error || 'Failed to delete time off');
+      setDeleting(false);
+      return;
     }
+    setDeleting(false);
+    setToDelete(null);
+    await loadTimeOffs();
+    onUpdate?.();
   };
 
   const handleUpdateStatus = async (id: string, isApproved: boolean) => {
@@ -418,8 +428,11 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
                       )}
                       {!timeOff.isApproved && (
                         <button
-                          onClick={() => handleDelete(timeOff.id)}
-                          className="px-3 py-1 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded transition-colors"
+                          onClick={() => {
+                            setDeleteProblem(null);
+                            setToDelete(timeOff);
+                          }}
+                          className="min-h-[44px] px-3 py-1 text-status-danger-text hover:brightness-75 hover:bg-status-danger-bg rounded transition-colors"
                         >
                           Delete
                         </button>
@@ -432,6 +445,19 @@ export const TimeOffManager: React.FC<TimeOffManagerProps> = ({
           </table>
         )}
       </div>
+      {toDelete && (
+        <Ask
+          question="Delete this time off request?"
+          no="Keep"
+          yes="Delete"
+          loading={deleting}
+          problem={deleteProblem}
+          onNo={() => setToDelete(null)}
+          onYes={() => sendOnce(() => handleDelete(toDelete.id))}
+        >
+          {getTimeOffReasonLabel(toDelete.reason)}, {formatDate(toDelete.startDate)} to {formatDate(toDelete.endDate)}
+        </Ask>
+      )}
     </div>
   );
 };

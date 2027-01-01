@@ -438,11 +438,11 @@ describe('dialogs inside the full student form', () => {
     await show((close) => <StudentModal student={mia} initialTab="enrollments" canSeeMoney onClose={close} />);
     // Two are called History: the tab, and the button in the Balance box.
     await press('History', await screen.findByRole('region', { name: 'Balance' }));
-    await screen.findByText('Payment History');
+    await screen.findByRole('heading', { name: 'Payments', level: 2 });
     await settle();
     await phoneBack();
     await settle();
-    expect(screen.queryByText('Payment History')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Payments', level: 2 })).toBeNull();
     expect(closed).not.toHaveBeenCalled();
     await phoneBack();
     await onThePage();

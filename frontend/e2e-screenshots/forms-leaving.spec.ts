@@ -323,6 +323,8 @@ for (const [width, height] of [[375, 812], [1366, 768]] as const)
             await expect(page.getByText('Something went wrong'), `${from} to ${to}`).toHaveCount(0);
             await page.goBack();
             await expect.poll(() => new URL(page.url()).pathname).toBe(from);
+            // The menu's own place in the history is passed over first.
+            await page.waitForTimeout(250);
             await expect(page.locator('main')).not.toBeEmpty();
             await expect(page.getByText('Something went wrong'), `${to} back to ${from}`).toHaveCount(0);
           }

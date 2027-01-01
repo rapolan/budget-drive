@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Copy, RefreshCw, Check, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react';
 import { calendarFeedApi } from '@/api';
+import { Ask } from '@/components/common/Ask';
 import { Button } from '@/components/common/Button';
+import { useSendOnce } from '@/hooks/useSendOnce';
+import { apiErrorMessage } from '@/utils/apiErrorMessage';
 
 interface CalendarSyncProps {
   instructorId: string;
@@ -16,6 +19,8 @@ interface CalendarSyncProps {
 export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
   const [copied, setCopied] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const sendOnce = useSendOnce();
   const queryClient = useQueryClient();
 
   // Fetch calendar feed status
@@ -37,6 +42,7 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
   const regenerateMutation = useMutation({
     mutationFn: () => calendarFeedApi.regenerate(instructorId),
     onSuccess: () => {
+      setAsking(false);
       queryClient.invalidateQueries({ queryKey: ['calendar-feed-status', instructorId] });
     },
   });
@@ -221,17 +227,30 @@ export const CalendarSync: React.FC<CalendarSyncProps> = ({ instructorId }) => {
             <button
               type="button"
               onClick={() => {
-                if (confirm('Are you sure? The instructor will need to re-subscribe with the new URL.')) {
-                  regenerateMutation.mutate();
-                }
+                regenerateMutation.reset();
+                setAsking(true);
               }}
               disabled={regenerateMutation.isPending}
-              className="px-3 py-2 text-sm text-tx-secondary hover:text-tx-primary flex items-center gap-2 hover:bg-surface2 rounded-lg transition-colors"
+              className="min-h-[44px] px-3 py-2 text-sm text-tx-secondary hover:text-tx-primary flex items-center gap-2 hover:bg-surface2 rounded-lg transition-colors"
             >
               <RefreshCw className={`h-4 w-4 ${regenerateMutation.isPending ? 'animate-spin' : ''}`} />
               Regenerate URL
             </button>
           </div>
+
+          {asking && (
+            <Ask
+              question="Regenerate the URL?"
+              no="Keep this one"
+              yes="Regenerate URL"
+              loading={regenerateMutation.isPending}
+              problem={regenerateMutation.isError ? apiErrorMessage(regenerateMutation.error, "Couldn't make a new URL. Try again.") : null}
+              onNo={() => setAsking(false)}
+              onYes={() => sendOnce(() => regenerateMutation.mutateAsync())}
+            >
+              The instructor will need to re-subscribe with the new URL.
+            </Ask>
+          )}
 
           {regenerateMutation.isSuccess && (
             <div className="mt-3 text-sm text-status-warning-text bg-status-warning-bg rounded-lg p-3 border border-status-warning-border">

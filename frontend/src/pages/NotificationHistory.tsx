@@ -7,13 +7,15 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Bell, RefreshCw, AlertCircle, CheckCircle, XCircle, Mail, Clock } from 'lucide-react';
 import { getNotificationHistory, processNotificationQueue } from '../api/notifications';
-import { BackButton, PageHeader } from '@/components/common';
+import { BackButton, PageHeader, ToastContainer } from '@/components/common';
 import { Button } from '@/components/common/Button';
 import { useTenant } from '@/contexts/TenantContext';
+import { useToast } from '@/hooks/useToast';
 import { isBsvOn } from '@/utils/bsv';
 
 export default function NotificationHistory() {
   const bsvOn = isBsvOn(useTenant().settings);
+  const { toasts, removeToast, success, error: failed } = useToast();
   const [isProcessing, setIsProcessing] = useState(false);
   const [filterStatus, setFilterStatus] = useState<'all' | 'sent' | 'failed'>('all');
 
@@ -29,10 +31,10 @@ export default function NotificationHistory() {
     try {
       await processNotificationQueue();
       await refetch();
-      alert('Notification queue processed successfully!');
-    } catch (error) {
-      console.error('Failed to process queue:', error);
-      alert('Failed to process notification queue');
+      success('Notification queue processed successfully!');
+    } catch {
+      // It stays until somebody closes it.
+      failed('Failed to process notification queue', undefined, 0);
     } finally {
       setIsProcessing(false);
     }
@@ -80,6 +82,7 @@ export default function NotificationHistory() {
 
   return (
     <div>
+      <ToastContainer toasts={toasts} onClose={removeToast} />
       <div>
         {/* Header */}
         <PageHeader

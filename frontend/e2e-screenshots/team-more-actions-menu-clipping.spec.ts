@@ -54,7 +54,7 @@ test('the More actions menu on the LAST row displays fully, not clipped by the t
   // regression check for the clipping bug (a clipped menu would either
   // not render its later items in the visible viewport, or would be
   // truncated by the overflow-hidden ancestor).
-  const resetPasswordItem = page.getByRole('button', { name: /^reset password$/i });
+  const resetPasswordItem = page.getByRole('menuitem', { name: /^reset password$/i });
   await expect(resetPasswordItem).toBeVisible();
 
   // Confirm the menu's bounding box is NOT clipped: every item's bottom
@@ -89,6 +89,7 @@ test('the More actions menu on the LAST row displays fully, not clipped by the t
   await setTheme(page, 'dark');
   await page.getByRole('button', { name: /^team$/i }).click();
   const rowsDark = page.locator('tbody tr');
+  await expect(rowsDark.nth(5)).toBeVisible();
   const rowCountDark = await rowsDark.count();
   let lastRowDark = rowsDark.nth(rowCountDark - 1);
   let menuButtonDark = lastRowDark.getByRole('button', { name: /more actions/i });
@@ -98,7 +99,7 @@ test('the More actions menu on the LAST row displays fully, not clipped by the t
   }
   await lastRowDark.scrollIntoViewIfNeeded();
   await menuButtonDark.click();
-  await expect(page.getByRole('button', { name: /^reset password$/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).toBeVisible();
   await page.screenshot({ path: 'e2e-screenshots/__screenshots__/more-actions-last-row-not-clipped-dark.png' });
   await setTheme(page, 'light');
 });
@@ -113,27 +114,34 @@ test('a NON-bottom row still opens and closes its menu correctly (no regression 
 
   const menuButton = firstRow.getByRole('button', { name: /more actions/i });
   await menuButton.click();
-  await expect(page.getByRole('button', { name: /^reset password$/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).toBeVisible();
 
   // Outside click closes it.
   await page.locator('h2', { hasText: /team management/i }).click();
-  await expect(page.getByRole('button', { name: /^reset password$/i })).not.toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).not.toBeVisible();
 
   // Reopen, Escape closes it.
   await menuButton.click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^reset password$/i })).not.toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).not.toBeVisible();
 });
 
-test('the menu closes on scroll rather than staying open at a stale position', async ({ page }) => {
+test('on scroll the menu stays with its button, never at a stale position', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: /^team$/i }).click();
 
   const rows = page.locator('tbody tr');
   const firstRow = rows.nth(0);
   await firstRow.getByRole('button', { name: /more actions/i }).click();
-  await expect(page.getByRole('button', { name: /^reset password$/i })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^reset password$/i })).toBeVisible();
 
+  const apart = async () => {
+    const dots = (await firstRow.getByRole('button', { name: /more actions/i }).boundingBox())!;
+    const menu = await page.getByRole('menu').boundingBox();
+    // Gone once its button has left the screen.
+    return menu ? Math.min(Math.abs(menu.y - dots.y - dots.height), Math.abs(menu.y + menu.height - dots.y)) : 0;
+  };
+  await expect.poll(apart).toBeLessThan(12);
   await page.mouse.wheel(0, 300);
-  await expect(page.getByRole('button', { name: /^reset password$/i })).not.toBeVisible();
+  await expect.poll(apart).toBeLessThan(12);
 });

@@ -33,7 +33,7 @@ export const KeyboardShortcutsHelp: React.FC<KeyboardShortcutsHelpProps> = ({
             <div key={does} className="flex items-center justify-between gap-4">
               <dt className="order-2 flex gap-1.5">
                 {keys.map((key) => (
-                  <kbd key={key} className="rounded-md border border-edge-strong bg-surface2 px-2 py-1 text-xs font-semibold text-tx-secondary">{key}</kbd>
+                  <kbd key={key} className="rounded-md border border-edge-strong bg-surface2 px-2 py-1 text-sm font-semibold text-tx-secondary">{key}</kbd>
                 ))}
               </dt>
               <dd>{does}</dd>

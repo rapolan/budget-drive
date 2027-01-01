@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PageHeader } from '@/components/common';
-import { Bell, Mail, MessageSquare, Save, TestTube } from 'lucide-react';
+import { Bell, Mail, MessageSquare, Save } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 
 export const NotificationSettingsPage: React.FC = () => {
@@ -54,11 +54,6 @@ export const NotificationSettingsPage: React.FC = () => {
     } finally {
       setIsSaving(false);
     }
-  };
-
-  const handleTestEmail = async () => {
-    // In production, this would trigger a test email
-    alert('Test email would be sent to the configured admin email');
   };
 
   return (
@@ -323,15 +318,7 @@ export const NotificationSettingsPage: React.FC = () => {
       </div>
 
       {/* Action Buttons */}
-      <div className="page-card flex items-center justify-between p-6">
-        <button
-          onClick={handleTestEmail}
-          className="flex items-center rounded-md border border-edge-strong px-4 py-2 text-sm font-medium text-tx-secondary hover:bg-surface2"
-        >
-          <TestTube className="mr-2 h-4 w-4" />
-          Send Test Email
-        </button>
-
+      <div className="page-card flex items-center justify-end p-6">
         <div className="flex items-center space-x-3">
           {saveMessage && (
             <span className="text-sm font-medium text-status-success-text">

@@ -68,6 +68,7 @@ async function open(browser: Browser, role: Role, width: number, url: string) {
 }
 
 async function go(page: Page, url: string) {
+  await page.waitForTimeout(250); // a window that just closed gives its place in the history back
   await page.goto(url);
   await page.waitForLoadState('networkidle');
 }
@@ -368,7 +369,7 @@ for (const { size, width } of [{ size: 'phone', width: 375 }, { size: 'desktop',
   test(`${size} / instructor: Certificates, with nothing to press`, async ({ browser }) => {
     const { page, failures } = await open(browser, 'instructor', width, '/my/certificates');
     await expect(page.getByRole('heading', { name: 'Certificates', level: 1 })).toBeVisible();
-    await expect(page.getByRole('main').getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button').and(page.locator(':not([aria-label="Account menu"])'))).toHaveCount(0);
     await expect(page.getByText('CS7000005').first()).toBeVisible();
     await expect(page.getByText('CS7000003').first()).toBeVisible();
     await expect(page.getByText(/Date of birth|Permit/)).toHaveCount(0);

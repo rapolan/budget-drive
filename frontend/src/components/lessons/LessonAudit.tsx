@@ -27,7 +27,7 @@ const Lines: React.FC<{ lesson: Lesson }> = ({ lesson }) => {
     `${what}${who ? ` by ${who},` : ''} ${formatInstantInTenantZone(when, tenantNow?.timezone ?? DEFAULT_TENANT_TIMEZONE)}`;
   const changed = msOf(lesson.updatedAt) > msOf(lesson.createdAt) + 1000;
   return (
-    <div className="text-xs leading-5 text-tx-secondary">
+    <div className="text-sm leading-5 text-tx-secondary">
       <p>{line('Booked', lesson.createdByName, lesson.createdAt)}</p>
       {changed && <p>{line('Last changed', lastChangedBy(lesson), lesson.updatedAt)}</p>}
     </div>

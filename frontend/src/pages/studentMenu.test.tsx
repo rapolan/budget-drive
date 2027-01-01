@@ -442,19 +442,21 @@ describe('opening and closing', () => {
 
   it.each([375, 1366])('a double tap opens one dialog, and doesn\'t press what is in it (%s)', async (width) => {
     setWidth(width);
+    // Not where the run before it pressed last.
+    const at = width / 2;
     await openIn('Cards', everything());
     const it = menuButton('Mark complete');
     // The second tap lands on what is there by then: here, the button that would do it.
-    await act(async () => { fireEvent.click(it, { detail: 1, clientX: 200, clientY: 300 }); });
+    await act(async () => { fireEvent.click(it, { detail: 1, clientX: at, clientY: 300 }); });
     const confirm = within(await dialog('Mark Sam Student complete?')).getByRole('button', { name: 'Confirm complete' });
-    await act(async () => { fireEvent.click(confirm, { detail: 2, clientX: 200, clientY: 300 }); });
+    await act(async () => { fireEvent.click(confirm, { detail: 2, clientX: at, clientY: 300 }); });
     // An iPhone doesn't count them.
-    await act(async () => { fireEvent.click(confirm, { detail: 1, clientX: 203, clientY: 301 }); });
+    await act(async () => { fireEvent.click(confirm, { detail: 1, clientX: at + 3, clientY: 301 }); });
     // And after that moment presses count again.
     await act(async () => { await new Promise((done) => setTimeout(done, 420)); });
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(writes()).toEqual([]);
-    await act(async () => { fireEvent.click(confirm, { detail: 1, clientX: 203, clientY: 301 }); });
+    await act(async () => { fireEvent.click(confirm, { detail: 1, clientX: at + 3, clientY: 301 }); });
     await waitFor(() => expect(writes()).toEqual(['POST /enrollments/btw-1/complete']));
   });
 

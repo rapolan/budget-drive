@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { guardiansApi } from '@/api';
 import { Button } from '@/components/common/Button';
+import { WindowCard } from '@/components/common/GlassWindow';
 import { COULD_NOT_ADD, createGuardian, guardiansLike, useGuardianHints, useGuardianSearch, type NewGuardian } from '@/components/guardians/addGuardian';
 import { DuplicateGuardianConfirm } from '@/components/guardians/DuplicateGuardianConfirm';
 import type { Guardian, GuardianCandidate, GuardianRelationship } from '@/types';
@@ -17,7 +18,7 @@ type Asked = { matches: Guardian[] } | { added: string; name: string };
 
 const Candidate: React.FC<{ of: GuardianCandidate; onPick: () => void }> = ({ of, onPick }) => (
   <li>
-    <Button variant="secondary" onClick={onPick} className="w-full !justify-start !rounded-xl !px-3.5 text-left !text-tx-primary">
+    <Button variant="secondary" onClick={onPick} className="w-full !justify-start !rounded-2xl !px-3.5 text-left !text-tx-primary">
       <span className="min-w-0 break-words [overflow-wrap:anywhere]">
         <span className="block font-semibold">{guardianName(of)}</span>
         <span className="block font-normal text-tx-secondary">{[of.phone || of.email, of.linkedStudentNames.length > 0 && `guardian of ${of.linkedStudentNames.join(', ')}`].filter(Boolean).join(', ')}</span>
@@ -28,7 +29,7 @@ const Candidate: React.FC<{ of: GuardianCandidate; onPick: () => void }> = ({ of
 
 /** Somebody new, or somebody on file already: the same calls and the same check as in the full record. */
 export const AddGuardianForm: React.FC<GuardianPageProps> = (page) => {
-  const { student, guardians, onDone, onBack, onClose } = page;
+  const { student, guardians, onDone, onBack } = page;
   const [picked, setPicked] = useState<Guardian | null>(null);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -102,34 +103,36 @@ export const AddGuardianForm: React.FC<GuardianPageProps> = (page) => {
   return (
     <PanelForm
       title="Add a parent or guardian" of={`For ${studentName(student)}`} save={view === 'matches' || view === 'search' ? null : 'Add guardian'}
-      formRef={formRef} onSubmit={view === 'matches' || view === 'search' ? (e) => e.preventDefault() : form.submit} onClose={onClose} onCancel={onBack} onBack={onBack} saving={saving} problem={form.problem}
+      formRef={formRef} onSubmit={view === 'matches' || view === 'search' ? (e) => e.preventDefault() : form.submit} onCancel={onBack} onBack={onBack} saving={saving} problem={form.problem}
     >
       {view === 'matches' && (
-        <DuplicateGuardianConfirm
-          matches={matches!}
-          onLinkExisting={(id) => {
-            link.current = matches!.find((m) => m.id === id)!;
-            form.submit();
-          }}
-          onCreateSeparate={() => {
-            const { relationship: _r, ...who } = values;
-            separate.current = JSON.stringify(who);
-            setMatches(null);
-            form.submit();
-          }}
-          onCancel={() => setMatches(null)}
-        />
+        <WindowCard>
+          <DuplicateGuardianConfirm
+            matches={matches!}
+            onLinkExisting={(id) => {
+              link.current = matches!.find((m) => m.id === id)!;
+              form.submit();
+            }}
+            onCreateSeparate={() => {
+              const { relationship: _r, ...who } = values;
+              separate.current = JSON.stringify(who);
+              setMatches(null);
+              form.submit();
+            }}
+            onCancel={() => setMatches(null)}
+          />
+        </WindowCard>
       )}
       {view === 'search' && (
-        <>
+        <WindowCard className="space-y-3">
           <Field label="Search by last name, email or phone" name="guardianSearch" type="search" value={query} onChange={setQuery} />
           {found.length > 0 && <ul aria-label="Guardians on file" className="space-y-2">{found.map((g) => <Candidate key={g.id} of={g} onPick={() => pick(g)} />)}</ul>}
           <Button variant="ghost" className={LINK} onClick={() => setSearching(false)}>Enter somebody new instead</Button>
-        </>
+        </WindowCard>
       )}
       {view === 'picked' && (
-        <>
-          <div className="flex items-center gap-2 rounded-xl border border-edge-strong py-1.5 pl-3.5 pr-1">
+        <WindowCard className="space-y-3">
+          <div className="flex items-center gap-2 rounded-2xl border border-edge-strong py-1.5 pl-3.5 pr-1">
             <p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
               <span className="block font-semibold text-tx-primary">{guardianName(picked!)}</span>
               <span className="block text-sm text-tx-secondary">{picked!.phone || picked!.email}</span>
@@ -137,10 +140,10 @@ export const AddGuardianForm: React.FC<GuardianPageProps> = (page) => {
             <Button variant="ghost" className="shrink-0 !px-2.5 !text-[15px] !font-semibold !text-primary" onClick={() => setPicked(null)}>Change</Button>
           </div>
           {relationship}
-        </>
+        </WindowCard>
       )}
       {view === 'new' && (
-        <>
+        <WindowCard className="space-y-3">
           <Button variant="ghost" className={`${LINK} -mt-1`} onClick={() => setSearching(true)}>Choose a guardian on file</Button>
           <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
             <Field label="First name" autoCapitalize="words" {...form.field('firstName')} />
@@ -155,7 +158,7 @@ export const AddGuardianForm: React.FC<GuardianPageProps> = (page) => {
               <ul aria-label="Guardians on file" className="space-y-2">{hints.map((g) => <Candidate key={g.id} of={g} onPick={() => pick(g)} />)}</ul>
             </div>
           )}
-        </>
+        </WindowCard>
       )}
     </PanelForm>
   );

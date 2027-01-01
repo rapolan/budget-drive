@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LessonDetailsPanel } from './LessonDetailsPanel';
@@ -142,38 +142,35 @@ describe('LessonDetailsPanel - request scope (per-open query count)', () => {
 });
 
 describe('LessonDetailsPanel - summary content', () => {
-  it('renders student name as the title, and the status badge with date/time/duration on the first card', async () => {
+  it('says Lesson with the student under it, and the day, the time, the length, the instructor and the status on the first card', async () => {
     const { baseElement: container } = renderPanel();
     await waitForLoaded();
 
-    expect(screen.getByText('scheduled')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Test Student' })).toBeInTheDocument();
-    // The line is one <p> with several JSX expression children (date,
-    // start/end time, duration), so no single text node contains the full
-    // string - assert against the paragraph's combined textContent instead.
-    const subtitle = container.querySelector('[data-scrolls] p.font-semibold');
+    expect(screen.getByText('Scheduled')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Lesson' }).parentElement).toHaveTextContent('Test Student');
+    const subtitle = container.querySelector('[data-scrolls] .window-card');
     expect(subtitle?.textContent).toContain('Aug 20, 2026');
     expect(subtitle?.textContent).toContain('9:00 AM');
     expect(subtitle?.textContent).toContain('10:00 AM');
-    expect(subtitle?.textContent).toContain('1 hour');
+    expect(subtitle?.textContent).toContain('1 hour, with Test Instructor');
   });
 
   it('formats duration in whole minutes/hours, never a raw decimal', async () => {
     const { baseElement: container, unmount } = renderPanel({ lesson: { ...LESSON, duration: 90 } as Lesson });
     await waitForLoaded();
-    expect(container.querySelector('[data-scrolls] p.font-semibold')?.textContent).toContain('90 min');
+    expect(container.querySelector('[data-scrolls] .window-card')?.textContent).toContain('90 min');
     unmount();
 
     const { baseElement: container2 } = renderPanel({ lesson: { ...LESSON, duration: 120 } as Lesson });
     await waitForLoaded();
-    expect(container2.querySelector('[data-scrolls] p.font-semibold')?.textContent).toContain('2 hours');
-    expect(container2.querySelector('[data-scrolls] p.font-semibold')?.textContent).not.toContain('120.00');
+    expect(container2.querySelector('[data-scrolls] .window-card')?.textContent).toContain('2 hours');
+    expect(container2.querySelector('[data-scrolls] .window-card')?.textContent).not.toContain('120.00');
   });
 
   it('formats duration correctly when it arrives as a Postgres numeric string', async () => {
     const { baseElement: container } = renderPanel({ lesson: { ...LESSON, duration: '120.00' as unknown as number } as Lesson });
     await waitForLoaded();
-    expect(container.querySelector('[data-scrolls] p.font-semibold')?.textContent).toContain('2 hours');
+    expect(container.querySelector('[data-scrolls] .window-card')?.textContent).toContain('2 hours');
   });
 
   it('renders phone as a tel: link, instructor, pickup as a maps link, and vehicle', async () => {
@@ -181,9 +178,10 @@ describe('LessonDetailsPanel - summary content', () => {
     await waitForLoaded();
 
     const phoneLink = screen.getByRole('link', { name: /555-0100/ });
+    expect(phoneLink).toHaveClass('min-h-[44px]');
     expect(phoneLink).toHaveAttribute('href', 'tel:555-0100');
 
-    expect(screen.getByText('Test Instructor')).toBeInTheDocument();
+    expect(screen.getByText(/with Test Instructor/)).toBeInTheDocument();
 
     const mapsLink = screen.getByRole('link', { name: /123 Main St/ });
     expect(mapsLink.getAttribute('href')).toContain('google.com/maps');
@@ -191,7 +189,7 @@ describe('LessonDetailsPanel - summary content', () => {
     expect(screen.getAllByText(/Toyota Corolla \(ABC123\)/).length).toBeGreaterThan(0);
   });
 
-  it('renders Progress as "N of M completed" when the lesson has no lessonNumber of its own, and the enrollment balance under its own label', async () => {
+  it('renders Progress as "N of M completed" when the lesson has no lessonNumber of its own, and the balance under its own label', async () => {
     renderPanel();
     await waitForLoaded();
 
@@ -199,7 +197,7 @@ describe('LessonDetailsPanel - summary content', () => {
     // the honest count-so-far, NOT "Lesson 4 of 10" (which would wrongly
     // imply this lesson is #4 in the sequence).
     expect(screen.getByText('4 of 10 completed')).toBeInTheDocument();
-    expect(screen.getByText('Enrollment balance')).toBeInTheDocument();
+    expect(screen.getByText('Balance')).toBeInTheDocument();
     expect(screen.getByText(/\$100\.00 paid, \$50\.00 owed/)).toBeInTheDocument();
   });
 
@@ -269,7 +267,7 @@ describe('LessonDetailsPanel - summary content', () => {
     renderPanel();
     await waitForLoaded();
 
-    expect(screen.queryByText('Enrollment balance')).not.toBeInTheDocument();
+    expect(screen.queryByText('Balance')).not.toBeInTheDocument();
   });
 
   it('shows the "Last lesson" note when present and hides it when absent', async () => {
@@ -303,7 +301,7 @@ describe('LessonDetailsPanel - schedule fields are never editable', () => {
     expect(screen.queryByTitle('Select End Time')).not.toBeInTheDocument();
   });
 
-  it('renders notes, pickup address, and vehicle as editable, with the lesson number and the price inside the collapsed Admin details section', async () => {
+  it('renders notes, pickup address, and vehicle as editable, with the lesson number and the price inside the collapsed More details section', async () => {
     renderPanel();
     await waitForLoaded();
 
@@ -314,7 +312,7 @@ describe('LessonDetailsPanel - schedule fields are never editable', () => {
     // Collapsed by default - not in the DOM as an interactive field yet.
     expect(screen.queryByPlaceholderText('50.00')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+    fireEvent.click(screen.getByRole('button', { name: /more details/i }));
 
     expect(screen.getByPlaceholderText('50.00')).toBeInTheDocument();
   });
@@ -345,12 +343,12 @@ describe('LessonDetailsPanel - note for the instructor', () => {
   });
 });
 
-describe('LessonDetailsPanel - Admin details collapsed by default', () => {
+describe('LessonDetailsPanel - More details collapsed by default', () => {
   it('starts collapsed and expands on click', async () => {
     renderPanel();
     await waitForLoaded();
 
-    const toggle = screen.getByRole('button', { name: /admin details/i });
+    const toggle = screen.getByRole('button', { name: /more details/i });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(toggle);
@@ -361,7 +359,7 @@ describe('LessonDetailsPanel - Admin details collapsed by default', () => {
 describe('LessonDetailsPanel - the kind of lesson (§119)', () => {
   const openEdit = async (beside: boolean) => {
     if (beside) fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+    fireEvent.click(screen.getByRole('button', { name: /more details/i }));
   };
 
   it.each([false, true])('beside the calendar: %s. A normal lesson: no choice', async (beside) => {
@@ -433,7 +431,7 @@ describe('LessonDetailsPanel - an emptied lesson number', () => {
   it('is sent as no number (null), which the server takes, not as an empty text', async () => {
     renderPanel({ lesson: { ...LESSON, lessonNumber: 3 } as Lesson });
     await waitForLoaded();
-    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+    fireEvent.click(screen.getByRole('button', { name: /more details/i }));
     fireEvent.change(document.querySelector('input[name="lessonNumber"]')!, { target: { value: '' } });
     fireEvent.submit(screen.getByRole('button', { name: /save changes/i }).closest('form')!);
 
@@ -487,7 +485,7 @@ describe('LessonDetailsPanel - terminal lessons are read-only except Notes', () 
     expect(screen.getByPlaceholderText(/Additional notes/i)).toBeInTheDocument();
     expect(screen.queryByTitle('Select Vehicle')).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/123 Maple Ave/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /admin details/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /more details/i })).not.toBeInTheDocument();
   });
 
   it('submits only notes for a terminal lesson, never cost/type/vehicle/pickup', async () => {
@@ -529,7 +527,7 @@ describe('LessonDetailsPanel - cost box shows what is typed, saves exactly that'
   async function openCost() {
     renderPanel();
     await waitForLoaded();
-    fireEvent.click(screen.getByRole('button', { name: /admin details/i }));
+    fireEvent.click(screen.getByRole('button', { name: /more details/i }));
     return screen.getByPlaceholderText('50.00') as HTMLInputElement;
   }
 
@@ -577,5 +575,30 @@ describe('LessonDetailsPanel - on a narrow phone', () => {
     const cancel = await screen.findByRole('button', { name: 'Cancel lesson' });
     expect(cancel.parentElement).toHaveClass('flex-wrap');
     for (const name of ['Complete', 'No-show', 'Cancel lesson']) expect(screen.getByRole('button', { name }).className).toMatch(/min-h-\[44px\](?!.*sm:min-h)/);
+  });
+});
+
+// What this window looks like (docs/ARCHITECTURE.md §133): every status, with what it offers.
+describe('LessonDetailsPanel - the window in every status', () => {
+  it.each([
+    ['scheduled', 'Scheduled', ['Reschedule', 'Complete', 'No-show', 'Cancel lesson'], false],
+    ['scheduled', 'Scheduled', ['Completed', 'No-show', 'Cancel'], true],
+    ['completed', 'Completed', ['Correct'], false],
+    ['no_show', 'No-show', ['Correct'], false],
+    ['cancelled', 'Cancelled', ['Correct', 'Book Again'], false],
+  ] as const)('%s: the word %s and %j on the first card, ended: %s', async (status, word, offers, ended) => {
+    const { baseElement } = renderPanel({ lesson: { ...LESSON, status, cancelReason: status === 'cancelled' ? 'weather' : null } as unknown as Lesson, ended, onCorrect: vi.fn() });
+    await waitForLoaded();
+    const [first, second] = [...baseElement.querySelectorAll<HTMLElement>('.window-card')];
+    expect(within(first).getAllByText(word)[0].tagName).toBe('SPAN');
+    expect(within(first).getAllByRole('button').map((b) => b.textContent)).toEqual(offers);
+    expect([...second.querySelectorAll('dt')].map((line) => line.textContent)).toEqual(['Pickup', 'Vehicle', 'Phone']);
+  });
+
+  it('has no text in capitals and none under 14px', async () => {
+    const { baseElement } = renderPanel({ lesson: { ...LESSON, notes: 'Side gate' } as unknown as Lesson });
+    await waitForLoaded();
+    fireEvent.click(screen.getByRole('button', { name: 'More details' }));
+    expect(baseElement.querySelectorAll('[role=dialog] .uppercase, [role=dialog] .text-xs')).toHaveLength(0);
   });
 });

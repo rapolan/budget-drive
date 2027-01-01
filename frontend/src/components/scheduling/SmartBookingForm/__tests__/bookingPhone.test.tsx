@@ -1,6 +1,7 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PanelShell } from '@/components/students/edit/PanelShell';
+import { NotesPanel } from '@/components/students/edit/NotesPanel';
 import { at, daySearches, INSTRUCTORS, mia, openForm, pick, press, searches, setOpen, settle, SLOTS, status, times, type } from '@/test/booking';
 import { asked, book, btw, hours, installSchool, lesson, minor, money, pay, removeSchool, row, school, sent, setWidth } from '@/test/studentsPage';
 
@@ -90,11 +91,15 @@ describe('the keyboard is open: the background covers the whole screen, the cont
   });
 
   it('the panel a student is edited in', async () => {
-    render(<PanelShell label="Edit" onEscape={vi.fn()} onOutside={vi.fn()} fallbackRef={{ current: null }}>x</PanelShell>);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NotesPanel student={mia()} today="2026-12-24" held={{ current: false }} back={{ current: vi.fn() }} fallbackRef={{ current: null }} onClose={vi.fn()} onSaved={vi.fn()} />
+      </QueryClientProvider>
+    );
     await keyboard(300, 90);
-    const panel = screen.getByRole('dialog', { name: 'Edit' });
-    covers(panel);
-    expect(room(panel)).toEqual(['90px', '210px']);
+    const space = screen.getByRole('dialog', { name: 'Edit notes' }).parentElement!;
+    expect(space).toHaveClass('window-room');
+    expect(room(space)).toEqual(['90px', '210px']);
   });
 
   it('the page behind stands still while the form is open, and scrolls again after it', async () => {

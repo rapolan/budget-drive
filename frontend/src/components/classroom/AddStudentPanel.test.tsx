@@ -165,7 +165,7 @@ describe('AddStudentPanel - Existing student tab', () => {
 });
 
 // AddStudentPanel itself no longer renders StudentModal (that would nest
-// one ModalShell inside another, clamping the full create form to this
+// one window inside another, clamping the full create form to this
 // panel's smaller max-w-lg width - see CohortRoster.tsx). Clicking "New
 // student" here only hands off to the caller, which is responsible for
 // closing this panel and opening StudentModal as a sibling at its own

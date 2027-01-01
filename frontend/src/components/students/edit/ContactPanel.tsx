@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { guardiansApi } from '@/api';
 import { Button } from '@/components/common/Button';
+import { WindowCard } from '@/components/common/GlassWindow';
 import type { LinkedGuardian } from '@/types';
 import { calculateAge } from '@/utils/age';
 import { formatPhoneNumber } from '@/utils/phoneFormat';
@@ -10,7 +11,7 @@ import { studentName } from '@/utils/studentCards';
 import { adultEmailProblem, hasRequiredContact } from '@/utils/studentRules';
 import { AddGuardianForm } from './AddGuardianForm';
 import { EditGuardianForm } from './EditGuardianForm';
-import { Field, Group } from './fields';
+import { CARD_TITLE, Field, Group } from './fields';
 import { GuardianList } from './GuardianList';
 import { PanelForm, PanelShell } from './PanelShell';
 import { pickupUnused, withOldAddress } from './studentChanges';
@@ -117,10 +118,11 @@ export const ContactPanel: React.FC<PanelProps & { addGuardian?: boolean }> = ({
     backToList();
   };
 
-  const { close, stepBack, question } = useLeaving({
+  const leaving = useLeaving({
     dirty: form.dirty, saving: form.saving || pageSaving, onClose, held, back, fallbackRef,
     inside: page ? { dirty: pageDirty, onBack: backToList } : undefined,
   });
+  const { close, stepBack } = leaving;
 
   const text = (name: Parameters<typeof form.field>[0], label: string, more: object = {}) => <Field label={label} {...form.field(name)} {...more} />;
   const phone = (name: 'phone' | 'emergencyContactPhone' | 'emergencyContact2Phone', label = 'Phone') => {
@@ -131,8 +133,9 @@ export const ContactPanel: React.FC<PanelProps & { addGuardian?: boolean }> = ({
     <>
       {text(street, 'Street')}
       {text(unit, 'Apartment or unit')}
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 min-[400px]:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,3fr)]">
-        {text(city, 'City', { className: 'max-[399px]:col-span-2' })}
+      {/* On a phone the city has a row to itself: a long name is not cut off. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 sm:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,3fr)]">
+        {text(city, 'City', { className: 'max-sm:col-span-2' })}
         {text(state, 'State', { maxLength: 2, autoCapitalize: 'characters' })}
         {text(zip, 'ZIP', { maxLength: 10, inputMode: 'numeric' })}
       </div>
@@ -144,64 +147,68 @@ export const ContactPanel: React.FC<PanelProps & { addGuardian?: boolean }> = ({
   };
   const pickup = form.values.pickupAddressDifferentFromHome;
   const common = {
-    student, guardians: linked, minor: !adult, onDirty: setPageDirty, onSaving: setPageSaving, onDone: guardianSaved, onBack: stepBack, onClose: close, fallbackRef,
+    student, guardians: linked, minor: !adult, onDirty: setPageDirty, onSaving: setPageSaving, onDone: guardianSaved, onBack: stepBack, fallbackRef,
   };
 
   return (
-    <>
-      <PanelShell label="Edit contact and address" onEscape={stepBack} onOutside={close} fallbackRef={fallbackRef}>
-        <p role="status" className="sr-only">{done?.words}</p>
-        <PanelForm
-          title="Contact and address" of={studentName(student)} hidden={page !== null}
-          formRef={form.formRef} onSubmit={form.submit} onClose={close} onCancel={close} saving={form.saving} problem={form.problem}
-        >
-          <Group name="Student" quiet>
-            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-              {text('firstName', 'First name', { autoCapitalize: 'words' })}
-              {text('middleName', 'Middle name', { autoCapitalize: 'words' })}
-              {text('lastName', 'Last name', { className: 'min-[360px]:col-span-2', autoCapitalize: 'words' })}
-            </div>
-            {phone('phone')}
-            {text('email', 'Email', { type: 'email', inputMode: 'email', autoCapitalize: 'none' })}
-          </Group>
-          <Group name="Home address">
-            {!student.addressLine1 && student.address && <p className="break-words text-sm text-tx-secondary">On file in one line: {student.address}</p>}
-            {address(ADDRESS.home)}
-          </Group>
-          <div>
-            <label className="flex min-h-[44px] w-fit cursor-pointer items-center gap-2.5 text-base text-tx-primary">
-              <input type="checkbox" className="h-[22px] w-[22px] shrink-0 accent-primary" checked={pickup} onChange={(e) => form.set('pickupAddressDifferentFromHome', e.target.checked)} />
-              Pick up somewhere else
-            </label>
-            {pickup && <div className="mt-2"><Group name="Pickup address">{address(ADDRESS.pickup)}</Group></div>}
+    <PanelShell label="Edit contact and address" leaving={leaving} dirty={form.dirty || pageDirty} saving={form.saving || pageSaving} fallbackRef={fallbackRef}>
+      <p role="status" className="sr-only">{done?.words}</p>
+      <PanelForm
+        title="Contact and address" of={studentName(student)} hidden={page !== null}
+        formRef={form.formRef} onSubmit={form.submit} onCancel={close} saving={form.saving} problem={form.problem}
+      >
+        <Group name="Student">
+          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+            {text('firstName', 'First name', { autoCapitalize: 'words' })}
+            {text('middleName', 'Middle name', { autoCapitalize: 'words' })}
+            {text('lastName', 'Last name', { className: 'min-[360px]:col-span-2', autoCapitalize: 'words' })}
           </div>
-          <div ref={listRef}>
-            <GuardianList guardians={linked} failed={guardians.isError} onRetry={() => void guardians.refetch()} doneId={done?.id} onEdit={(edit) => open({ edit })} onAdd={() => open({})} />
-          </div>
-          <Group name="Emergency contact">
-            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-              {text('emergencyContactFirstName', 'First name', { autoCapitalize: 'words' })}
-              {text('emergencyContactLastName', 'Last name', { autoCapitalize: 'words' })}
-            </div>
-            {phone('emergencyContactPhone')}
-          </Group>
-          {second ? (
-            <Group name="Second emergency contact">
-              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-                {text('emergencyContact2FirstName', 'First name', { autoCapitalize: 'words' })}
-                {text('emergencyContact2LastName', 'Last name', { autoCapitalize: 'words' })}
-              </div>
-              {phone('emergencyContact2Phone')}
-            </Group>
-          ) : (
-            <Button variant="ghost" className="-ml-3 !px-3 !text-[15px] !font-semibold !text-primary" onClick={addSecond}>Add a second emergency contact</Button>
+          {phone('phone')}
+          {text('email', 'Email', { type: 'email', inputMode: 'email', autoCapitalize: 'none' })}
+        </Group>
+        <Group name="Home address">
+          {!student.addressLine1 && student.address && <p>On file in one line: {student.address}</p>}
+          {address(ADDRESS.home)}
+        </Group>
+        <WindowCard>
+          <label className="flex min-h-[44px] w-fit cursor-pointer items-center gap-2.5 text-base text-tx-primary">
+            <input type="checkbox" className="h-[22px] w-[22px] shrink-0 accent-primary" checked={pickup} onChange={(e) => form.set('pickupAddressDifferentFromHome', e.target.checked)} />
+            Pick up somewhere else
+          </label>
+          {pickup && (
+            <fieldset className="mt-3 min-w-0">
+              <legend className={CARD_TITLE}>Pickup address</legend>
+              <div className="space-y-3">{address(ADDRESS.pickup)}</div>
+            </fieldset>
           )}
-        </PanelForm>
-        {page && (page.edit
-          ? <EditGuardianForm {...common} guardian={linked?.find((g) => g.id === page.edit!.id) ?? page.edit} saved={done?.id === page.edit.id} />
-          : <AddGuardianForm {...common} />)}
-      </PanelShell>
-      {question}
-    </>
+        </WindowCard>
+        <WindowCard ref={listRef}>
+          <GuardianList guardians={linked} failed={guardians.isError} onRetry={() => void guardians.refetch()} doneId={done?.id} onEdit={(edit) => open({ edit })} onAdd={() => open({})} />
+        </WindowCard>
+        <Group name="Emergency contact">
+          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+            {text('emergencyContactFirstName', 'First name', { autoCapitalize: 'words' })}
+            {text('emergencyContactLastName', 'Last name', { autoCapitalize: 'words' })}
+          </div>
+          {phone('emergencyContactPhone')}
+        </Group>
+        {second ? (
+          <Group name="Second emergency contact">
+            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+              {text('emergencyContact2FirstName', 'First name', { autoCapitalize: 'words' })}
+              {text('emergencyContact2LastName', 'Last name', { autoCapitalize: 'words' })}
+            </div>
+            {phone('emergencyContact2Phone')}
+          </Group>
+        ) : (
+          <WindowCard className="!py-1.5">
+            <Button variant="ghost" className="-ml-3 !px-3 !text-[15px] !font-semibold !text-primary" onClick={addSecond}>Add a second emergency contact</Button>
+          </WindowCard>
+        )}
+      </PanelForm>
+      {page && (page.edit
+        ? <EditGuardianForm {...common} guardian={linked?.find((g) => g.id === page.edit!.id) ?? page.edit} saved={done?.id === page.edit.id} />
+        : <AddGuardianForm {...common} />)}
+    </PanelShell>
   );
 };

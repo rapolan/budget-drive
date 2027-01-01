@@ -912,3 +912,82 @@ describe('Certificates - the two buttons of a worklist row', () => {
     }
   });
 });
+
+// What is saved is what was saved before the windows became glass (docs/ARCHITECTURE.md §133).
+describe('Certificates - the windows of the log', () => {
+  const open = async (role: string, name: RegExp, entry: Partial<CertificateLogEntry> = {}) => {
+    authRole.role = role;
+    for (const list of [certificatesApi.getWorklist, certificatesApi.getDeWorklist]) vi.mocked(list).mockResolvedValue({ data: [] } as never);
+    vi.mocked(certificatesApi.getLog).mockResolvedValue({ data: [logEntry(entry)] } as never);
+    renderCertificatesPage();
+    fireEvent.click((await screen.findAllByRole('button', { name }))[0]);
+    const it = screen.getByRole('dialog');
+    expect(it).toHaveClass('window-glass');
+    return it;
+  };
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  afterEach(() => {
+    authRole.role = 'owner';
+  });
+
+  it('Void: the serial in letters that are easy to tell apart, a reason first, and once on a double press', async () => {
+    vi.mocked(certificatesApi.voidIssued).mockResolvedValue({ success: true } as never);
+    const it = await open('owner', /^Void$/);
+    expect(within(it).getByText('CS0000001')).toHaveClass('font-mono');
+    const save = within(it).getByRole('button', { name: 'Void' });
+    expect(save).toBeDisabled();
+    type('Reason (required)', ' Misprinted name ');
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(certificatesApi.voidIssued).mock.calls).toEqual([['cert-1', { reason: 'Misprinted name', reissue: null }]]);
+  });
+
+  it('Void & reissue: the new serial, its date and the instructor', async () => {
+    vi.mocked(certificatesApi.voidIssued).mockResolvedValue({ success: true } as never);
+    const it = await open('owner', /^Void$/);
+    type('Reason (required)', 'Wrong date');
+    fireEvent.click(within(it).getByRole('checkbox', { name: /Issue a replacement certificate/ }));
+    const save = within(it).getByRole('button', { name: 'Void & reissue' });
+    expect(save).toBeDisabled();
+    type('New serial number', ' CS0000002 ');
+    expect(screen.getByLabelText('New serial number')).toHaveClass('font-mono');
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(certificatesApi.voidIssued).mock.calls).toEqual([
+      ['cert-1', { reason: 'Wrong date', reissue: { serialNumber: 'CS0000002', issueDate: '2026-09-01', issuedByInstructorId: 'instructor-1' } }],
+    ]);
+  });
+
+  it('staff ask for it: nothing is voided', async () => {
+    vi.mocked(approvalsApi.create).mockResolvedValue({ success: true } as never);
+    const it = await open('staff', /^Request void$/);
+    expect(it).toHaveTextContent('An owner or admin approves this before anything changes');
+    type('Reason (required)', 'Misprint');
+    fireEvent.click(within(it).getByRole('button', { name: 'Ask to void' }));
+    await waitFor(() => expect(approvalsApi.create).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(approvalsApi.create).mock.calls[0][0]).toMatchObject({ details: { reissue: null }, note: 'Misprint' });
+    expect(certificatesApi.voidIssued).not.toHaveBeenCalled();
+  });
+
+  it('a typed reason is asked about before it is lost', async () => {
+    const it = await open('owner', /^Void$/);
+    type('Reason (required)', 'Misprint');
+    fireEvent.keyDown(it, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Reason (required)')).toHaveValue('Misprint');
+  });
+
+  it('the certificate itself: a window, and Print opens the page for the printer', async () => {
+    const print = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(certificatesApi.getDetail).mockResolvedValue({
+      data: { id: 'cert-1', serialNumber: 'CS0000001', formType: 'DL_400D', issueDateLocal: 'August 1, 2026', completionDateLocal: 'August 1, 2026', school: { businessName: 'Test School' }, student: { fullName: 'Test Student' }, instructor: { fullName: 'Devon Ashby' } },
+    } as never);
+    const it = await open('owner', /^View/);
+    expect(await within(it).findByText('Test School')).toBeInTheDocument();
+    fireEvent.click(within(it).getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalledWith('/certificates/cert-1/print', '_blank', 'noopener');
+    fireEvent.click(screen.getByTestId('menu-veil'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

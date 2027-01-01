@@ -11,6 +11,7 @@ import { notCounted, olderKind } from '@/utils/lessonKind';
 import { formatMoney } from '@/utils/moneyFormat';
 import { lessonPanelRing } from '@/utils/studentCards';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
+import { LESSON_STATUS } from './lessonStatus';
 
 interface MarkHandlers {
   onComplete: (id: string) => void;
@@ -51,8 +52,6 @@ interface LessonBesidePanelProps extends MarkHandlers {
   /** The edit form. */
   children: React.ReactNode;
 }
-
-const STATUS: Record<Lesson['status'], string> = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' };
 
 /** "$150", and "$150.50" when there are cents. */
 const dollars = (amount: number) => formatMoney(amount).replace(/\.00$/, '');
@@ -118,7 +117,7 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
           <>
             {ended && <WhatHappened lessonId={lesson.id} {...{ onComplete, onNoShow, onCancel }} />}
             <dl className="space-y-2.5">
-              {lesson.status !== 'scheduled' && <Row name="Status">{STATUS[lesson.status]}{reason && `: ${reason}`}</Row>}
+              {lesson.status !== 'scheduled' && <Row name="Status">{LESSON_STATUS[lesson.status]}{reason && `: ${reason}`}</Row>}
               <Row name="Instructor">{instructorName ?? <Skeleton width={100} height={16} />}</Row>
               <Row name="Pickup">
                 {mapsHref ? (

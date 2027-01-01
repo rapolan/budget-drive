@@ -5,7 +5,10 @@ import { certificatesApi, approvalsApi, certificateStockApi } from '@/api';
 import { newApprovalRequest } from '@/api/approvals';
 import type { AwaitingCertificateEntry, CertificateLogEntry, DeReadyForIssuanceEntry } from '@/api/certificates';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
-import { Button, EmptyState, LoadingSpinner, ModalShell, PageHeader, Tabs } from '@/components/common';
+import { Button, EmptyState, LoadingSpinner, PageHeader, Tabs } from '@/components/common';
+import { GlassWindow, WindowCard, WindowProblem } from '@/components/common/GlassWindow';
+import { WINDOW_FIELD, WINDOW_LABEL, windowChoice } from '@/components/common/windowLook';
+import { useSendOnce } from '@/hooks/useSendOnce';
 import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { TabItem } from '@/components/common';
 import { CertificateView } from '@/components/certificates/CertificateView';
@@ -828,8 +831,10 @@ const VoidIssuedDialog: React.FC<{
   const [reason, setReason] = React.useState('');
   const [reissue, setReissue] = React.useState(false);
   const [serialNumber, setSerialNumber] = React.useState('');
-  const [issueDate, setIssueDate] = React.useState(() => tenantNow?.today ?? '');
+  const [openedOn] = React.useState(() => tenantNow?.today ?? '');
+  const [issueDate, setIssueDate] = React.useState(openedOn);
   const [issuedByInstructorId] = React.useState<string | null>(entry.instructorId);
+  const sendOnce = useSendOnce();
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -848,101 +853,63 @@ const VoidIssuedDialog: React.FC<{
   const canSubmit = reason.trim().length > 0 && (!reissue || (serialNumber.trim().length > 0 && issueDate.length > 0));
 
   return (
-    <ModalShell maxWidth="max-w-md">
-      <div className="flex items-center justify-between border-b border-edge-glass/40 px-6 py-4">
-        <h2 className="text-lg font-semibold text-tx-primary">
-          {isRequest ? 'Request a certificate void' : 'Void certificate'} <span className="font-mono">{entry.serialNumber}</span>
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-tx-muted hover:bg-surface2 hover:text-tx-secondary transition-all"
-          aria-label="Close void dialog"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canSubmit) mutation.mutate();
-        }}
-        className="px-6 py-5 space-y-4"
-      >
-        {isRequest && <ApprovalNotice />}
-        <p className="text-sm text-tx-secondary">
-          {entry.studentName ?? 'This certificate'} - the voided record stays in the log with its serial and your reason.
-        </p>
+    <GlassWindow
+      title={isRequest ? 'Request a certificate void' : 'Void certificate'}
+      closeLabel="Close void dialog"
+      onClose={onClose}
+      saving={mutation.isPending}
+      dirty={Boolean(reason || reissue || serialNumber) || issueDate !== openedOn}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSubmit) sendOnce(() => mutation.mutateAsync());
+      }}
+      footer={
+        <>
+          <Button variant="secondary" disabled={mutation.isPending} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!canSubmit}>
+            {isRequest ? 'Ask to void' : reissue ? 'Void & reissue' : 'Void'}
+          </Button>
+        </>
+      }
+    >
+      {isRequest && <WindowCard><ApprovalNotice /></WindowCard>}
+      <WindowCard className="space-y-1">
+        <p className="break-all font-mono text-lg font-semibold leading-6 text-tx-primary">{entry.serialNumber}</p>
+        <p>{entry.studentName ?? 'This certificate'} - the voided record stays in the log with its serial and your reason.</p>
+      </WindowCard>
+      <WindowCard className="space-y-3">
         <div>
-          <label htmlFor="void-issued-reason" className="block text-sm font-medium text-tx-secondary mb-1">
-            Reason (required)
-          </label>
+          <label htmlFor="void-issued-reason" className={WINDOW_LABEL}>Reason (required)</label>
           <input
             id="void-issued-reason"
             type="text"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Misprinted name, wrong date..."
-            className="block w-full rounded-lg border border-edge-strong py-2 px-3 bg-surface text-sm"
+            className={WINDOW_FIELD}
           />
         </div>
-        <div className="flex items-start gap-2">
-          <input
-            id="void-issued-reissue"
-            type="checkbox"
-            checked={reissue}
-            onChange={(e) => setReissue(e.target.checked)}
-            className="mt-1 h-4 w-4"
-          />
-          <label htmlFor="void-issued-reissue" className="text-sm text-tx-secondary">
-            Issue a replacement certificate (a new record with a new serial)
-          </label>
-        </div>
+        <label className={windowChoice(reissue)}>
+          <input type="checkbox" checked={reissue} onChange={(e) => setReissue(e.target.checked)} className="h-5 w-5 shrink-0 accent-primary focus:outline-none" />
+          Issue a replacement certificate (a new record with a new serial)
+        </label>
         {reissue && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="reissue-serial" className="block text-xs font-medium text-tx-secondary mb-1">
-                New serial number
-              </label>
-              <input
-                id="reissue-serial"
-                type="text"
-                value={serialNumber}
-                onChange={(e) => setSerialNumber(e.target.value)}
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
-              />
+              <label htmlFor="reissue-serial" className={WINDOW_LABEL}>New serial number</label>
+              <input id="reissue-serial" type="text" value={serialNumber} onChange={(e) => setSerialNumber(e.target.value)} className={`${WINDOW_FIELD} font-mono`} />
             </div>
             <div>
-              <label htmlFor="reissue-date" className="block text-xs font-medium text-tx-secondary mb-1">
-                Issue date
-              </label>
-              <input
-                id="reissue-date"
-                type="date"
-                value={issueDate}
-                onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full px-3 py-2 border border-edge-strong rounded-lg text-sm bg-surface"
-              />
+              <label htmlFor="reissue-date" className={WINDOW_LABEL}>Issue date</label>
+              <input id="reissue-date" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className={WINDOW_FIELD} />
             </div>
           </div>
         )}
-        {mutation.isError && (
-          <div role="alert" className="rounded-md bg-status-danger-bg p-3">
-            <p className="text-sm text-status-danger-text">
-              {apiErrorMessage(mutation.error, 'Could not void this certificate. Nothing was changed.')}
-            </p>
-          </div>
-        )}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="destructive" loading={mutation.isPending} disabled={!canSubmit}>
-            {isRequest ? 'Ask to void' : reissue ? 'Void & reissue' : 'Void'}
-          </Button>
-        </div>
-      </form>
-    </ModalShell>
+      </WindowCard>
+      {mutation.isError && <WindowProblem>{apiErrorMessage(mutation.error, 'Could not void this certificate. Nothing was changed.')}</WindowProblem>}
+    </GlassWindow>
   );
 };
 
