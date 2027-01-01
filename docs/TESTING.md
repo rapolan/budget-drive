@@ -500,7 +500,7 @@ The old script photographed steps that are gone. Pictures of the new form at six
 
 **Do:** Ensure at least one `scheduled` lesson exists whose end time has already passed (seed data or a quick manual booking with a past date works). Go to `/`, find the **Lessons Need Review** alert, and click it.
 
-**Pass looks like:** The Review Queue page lists day groups, most overdue first, each row showing student/instructor/time and three buttons (**Completed**/**No-show**/**Cancelled**). A day more than 24 hours overdue shows a visible "Overdue >24h" badge/warning styling; a day within the last 24 hours does not. Click **Mark all completed** on one day group — every lesson in that group moves to `completed` (confirm on the Lessons page, filtered to Completed), and that day group disappears from the queue once empty.
+**Pass looks like:** The Review Queue page lists day groups, most overdue first, each row showing student/instructor/time and three buttons (**Completed**/**No-show**/**Cancelled**). A day more than 24 hours overdue shows a visible "Overdue >24h" badge/warning styling; a day within the last 24 hours does not. Click **Mark all completed** on one day group, and **Mark (number) completed** in the question — every lesson in that group moves to `completed` (confirm on the Lessons page, filtered to Completed), and that day group disappears from the queue once empty.
 
 ### 2.30 Marking a no-show and seeing the fee flag appear
 
@@ -5153,6 +5153,17 @@ cd frontend && npx vitest run src/pages/Payments
 6. Owed. **Pass looks like:** an instructor's fee says "for (name)", and the sums for the school and for instructors stand apart. "..." has Waive, and asks for a reason.
 7. By instructor, a month back. **Pass looks like:** lessons, hours and value, and "Together". `/instructor-earnings` opens the same page.
 8. As staff. **Pass looks like:** no By instructor, no Refund under "You owe them", no Drop or Write off; "Ask to refund or correct" on a payment.
+
+### 2.184 Ask first, and a list that didn't load (fix/small-screen-fixes)
+
+- `didntLoad.test.tsx` opens each page while its read fails: "didn't load", never the empty words, and "Try again" works. It also answers the Review Queue's questions with no and with yes, and compares the requests.
+- `WeeklyAvailabilityGrid.test.tsx`: hours that don't load, and a save that ends after another instructor was picked.
+
+**By hand**, as an owner, admin or staff:
+1. `/review-queue`, No-show. **Pass looks like:** a question with the student, the time and the fee. "Not now" changes nothing.
+2. "Mark all completed". **Pass looks like:** "Mark 3 lessons completed?" with each time and name.
+3. `/scheduling`, pick an instructor, stop the backend, pick another. **Pass looks like:** "The weekly hours didn't load." and no hours and no Save Week. Start the backend, "Try again": the hours of the one picked.
+4. Stop the backend and open Vehicles, Instructors, Archive, Classroom and Certificates from the menu. **Pass looks like:** "didn't load" with "Try again", not "No vehicles found".
 
 ---
 

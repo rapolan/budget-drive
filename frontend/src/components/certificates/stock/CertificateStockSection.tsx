@@ -25,6 +25,7 @@ import { useTenant } from '@/contexts/TenantContext';
 import type { StockPermissions } from './stockPermissions';
 import { StatusLabel, type StatusTone } from '@/components/common/StatusLabel';
 import { FilterSelect } from '@/components/common/FilterSelect';
+import { LoadError } from '@/components/home/ListCard';
 
 /**
  * The certificate Stock screen (docs/ARCHITECTURE.md §74): every batch the
@@ -54,7 +55,7 @@ export const StateChip: React.FC<{ state: StockState }> = ({ state }) => <Status
 
 export const CertificateStockSection: React.FC<{ permissions: StockPermissions }> = ({ permissions }) => {
   const queryClient = useQueryClient();
-  const { data: summary, isLoading, isError } = useQuery({
+  const { data: summary, isLoading, refetch } = useQuery({
     queryKey: ['certificate-stock', 'summary'],
     queryFn: () => certificateStockApi.summary(),
   });
@@ -72,8 +73,8 @@ export const CertificateStockSection: React.FC<{ permissions: StockPermissions }
       </div>
     );
   }
-  if (isError || !summary) {
-    return <p className="text-sm text-status-danger-text">Couldn&apos;t load certificate stock.</p>;
+  if (!summary) {
+    return <LoadError what="The certificate stock" onRetry={() => void refetch()} />;
   }
 
   const heldTooLong = summary.withInstructors.reduce((n, h) => n + h.heldTooLongCount, 0);
