@@ -61,3 +61,29 @@ describe('nextCallOf', () => {
     expect(nextCallOf({ ...now, ...short, ...(now.lessons.total === 0 && { btw: { ...short.btw, enrollmentDate: plus(TODAY, -5) } }) }, dayAfter)).not.toBeNull();
   });
 });
+
+/** The situations are in nextStepCases.json; this is what "Mark as contacted" may say about them. */
+describe('a lesson to mark (§108)', () => {
+  const toMark = { count: 1, date: plus(TODAY, -5), startTime: '09:00:00' };
+  const waiting = { scheduled: 1, drivingScheduled: 1, lastPast: plus(TODAY, -10), lastCompleted: plus(TODAY, -10), toMark };
+
+  it('promises no day: what became of the lesson decides', () => {
+    expect(nextCallOf(facts(short, { ...waiting, toMark: null }), dayAfter)).toEqual({ date: plus(TODAY, 4), reason: 'lesson_gap' });
+    expect(nextCallOf(facts(short, waiting), dayAfter)).toBeNull();
+    expect(nextCallOf(facts({ ...short, lastContactedAt: `${TODAY}T20:00:00Z` }, { ...waiting, lastMissed: { date: plus(TODAY, -1), status: 'cancelled' } }), dayAfter)).toBeNull();
+  });
+
+  it('but the permit still runs out on its day', () => {
+    expect(nextCallOf(facts({ ...short, permitExpiration: plus(TODAY, 2) }, waiting), dayAfter)).toEqual({ date: plus(TODAY, 3), reason: 'permit_expired' });
+  });
+
+  it('on each of the 400 days after it, also once they would have gone quiet, and never for a paused student to call', () => {
+    for (let days = 0; days <= 400; days++) {
+      expect(nextStepFor({ ...facts(short, waiting), ...dayAfter(days) }), `day ${days}`).toMatchObject({
+        group: 'next', nextStep: 'mark', reason: { code: 'not_marked', date: toMark.date, count: 1 }, since: `${toMark.date} 09:00:00`, callFor: null,
+      });
+    }
+    const paused = facts({ btw: { ...short.btw, status: 'suspended' }, permitExpiration: plus(TODAY, -1), noShowFollowUp: TODAY }, waiting);
+    expect(nextStepFor(paused)).toMatchObject({ nextStep: 'mark', fits: { mark: true, call: false, book: false, finish: false } });
+  });
+});

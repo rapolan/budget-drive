@@ -8,7 +8,7 @@ import { useFollowUp } from '@/hooks/useFollowUp';
 import type { Lesson } from '@/types';
 import { allHoursAreDone } from '@/utils/finishWords';
 import { digits, guardianName, primaryFirst, relation } from '@/utils/people';
-import { balanceWords, callWords, fullDayWords, isMinor, mayMarkContacted, reasonWords, studentName, unpaidFeeWords, whenWords, type CardView } from '@/utils/studentCards';
+import { balanceWords, callWords, fullDayWords, isMinor, markWords, mayMarkContacted, reasonWords, studentName, unpaidFeeWords, whenWords, type CardView } from '@/utils/studentCards';
 import { pickupWords } from '@/utils/studentPickupAddress';
 import { toDateOnlyString } from '@/utils/timeFormat';
 import { EmailWords, Heading, PartView } from './PartView';
@@ -163,13 +163,27 @@ const WhoToCall: React.FC<Pick<AnswersProps, 'student' | 'parts' | 'today' | 'ca
   );
 };
 
+const ATTENTION = 'rounded-2xl border border-status-warning-border bg-status-warning-bg px-4 py-2 text-status-warning-text';
+const ATTENTION_ROW = 'flex flex-wrap items-center justify-between gap-x-4 gap-y-1';
+const ATTENTION_WORDS = 'min-w-0 py-1 text-[15px] font-semibold';
+
+/** A lesson is over and nobody marked it (§108). It comes before a call: the answer can change that. Without `onMark` it only says so. */
+export const MarkLine: React.FC<{ student: OverviewStudent; today: string; onMark?: () => void }> = ({ student, today, onMark }) => (
+  <div data-testid="attention" className={ATTENTION}>
+    <div className={ATTENTION_ROW}>
+      <p className={ATTENTION_WORDS}>{markWords(student, today)}</p>
+      {onMark && <Button variant="secondary" className="!font-semibold !text-tx-primary" onClick={onMark}>{student.lessonsToMark!.length > 1 ? 'Mark lessons' : 'Mark lesson'}</Button>}
+    </div>
+  </div>
+);
+
 /** Why this student needs a call now, and noting it down (§108). Give it a key per reason: another reason is another line. */
 export const AttentionLine: React.FC<{ student: OverviewStudent; today: string; canWrite: boolean; onSaved: (said: string) => void }> = ({ student, today, canWrite, onSaved }) => {
   const { contact, failed } = useFollowUp(student, today, onSaved);
   return (
-    <div data-testid="attention" className="rounded-2xl border border-status-warning-border bg-status-warning-bg px-4 py-2 text-status-warning-text">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="min-w-0 py-1 text-[15px] font-semibold">{canWrite ? callWords(student, today) : student.reason && reasonWords(student.reason, today)}</p>
+    <div data-testid="attention" className={ATTENTION}>
+      <div className={ATTENTION_ROW}>
+        <p className={ATTENTION_WORDS}>{canWrite ? callWords(student, today) : student.reason && reasonWords(student.reason, today)}</p>
         {canWrite && mayMarkContacted(student) && (
           <Button variant="secondary" className="!font-semibold !text-tx-primary" onClick={contact.send} loading={contact.isPending}>Mark as contacted</Button>
         )}

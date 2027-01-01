@@ -230,7 +230,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: Finish stays until the program
     expect({ call, book, pay }).toEqual({ call: ['Flo Call', 'Hal Short'], book: ['Hal Short'], pay: ['Eli Pay'] });
     expect(counts).toEqual({
       lifecycle: { active: 11, dropped: 0, completed: 0, archived: 0 },
-      followUp: 2, toBook: 1, toPay: 1, toFinish: 4, groups: { finish: 4, next: 4, track: 0, quiet: 3 },
+      followUp: 2, toBook: 1, toPay: 1, toFinish: 4, toMark: 0, groups: { finish: 4, next: 4, track: 0, quiet: 3 },
     });
     for (const query of ['step=finish', 'group=finish']) expect(await names(s, query)).toEqual(['Ann Finish', 'Ben Finish', 'Cat Finish', 'Dov Finish']);
     expect(await names(s, 'group=quiet')).toEqual(['Ida Quiet', 'Jon Paused', 'Kim Adult']);

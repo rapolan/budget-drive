@@ -49,6 +49,8 @@ export interface MarkSeries {
   onSkip: () => void;
   /** Whether a save is running, for whoever else can close the panel. */
   busyRef: React.MutableRefObject<boolean>;
+  /** Its place in the history is the page's own (useBackCloses). */
+  hasPlace: boolean;
 }
 
 interface MarkLessonDialogProps extends MarkRequest {
@@ -67,6 +69,15 @@ const COPY: Record<MarkAction, { choice: string; title: string; body: string; co
   noShow: { choice: 'No-show', title: 'Mark as a no-show?', body: 'The student did not arrive.', confirm: 'Mark no-show' },
   cancel: { choice: 'Cancel lesson', title: 'Cancel this lesson?', body: 'It comes off the schedule.', confirm: 'Cancel lesson' },
 };
+
+/** Somebody was faster, here or in another window. The server names what it is now. */
+function alreadyMarked(error: unknown): string | null {
+  if ((error as { response?: { status?: number } })?.response?.status !== 409) return null;
+  const how = apiErrorMessage(error, '').match(/already (completed|no show|cancelled)/)?.[1];
+  if (!how) return null;
+  const did = { completed: 'marked this lesson as completed', 'no show': 'marked this lesson as a no-show', cancelled: 'cancelled this lesson' }[how];
+  return `Somebody already ${did}. Nothing was changed.`;
+}
 
 const RESULT: Record<MarkAction, Lesson['status']> = { complete: 'completed', noShow: 'no_show', cancel: 'cancelled' };
 
@@ -93,6 +104,8 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
   const [action, setAction] = useState(given);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Nothing is left to save here. */
+  const [tooLate, setTooLate] = useState(false);
   const [waive, setWaive] = useState(true);
   const { user } = useAuth();
   const canWaive = user?.role === 'owner' || user?.role === 'admin';
@@ -109,6 +122,7 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
     setAction(given);
     setSaving(false);
     setError(null);
+    setTooLate(false);
     setWaive(true);
   }
   const inSeries = series !== undefined;
@@ -149,7 +163,9 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
       onMarked(lesson, chosen);
       celebrate(answer);
     } catch (err) {
-      setError(apiErrorMessage(err, "That didn't save. Check your connection and try again."));
+      const late = correction ? null : alreadyMarked(err);
+      setTooLate(late !== null);
+      setError(late ?? apiErrorMessage(err, "That didn't save. Check your connection and try again."));
       // Someone else may have marked it in the meantime.
       refreshLessons();
       busy.current = false;
@@ -216,7 +232,9 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
       {error && <WindowProblem>{error}</WindowProblem>}
     </>
   );
-  const confirmButtons = action && (
+  const confirmButtons = action && (tooLate && !series ? (
+    <Button onClick={onClose}>Close</Button>
+  ) : (
     <>
       <Button variant="secondary" disabled={saving} onClick={given ? onClose : () => { setAction(undefined); setError(null); }}>
         {given ? (action === 'cancel' ? 'Keep lesson' : 'Not now') : 'Back'}
@@ -225,7 +243,7 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
         {COPY[action].confirm}
       </Button>
     </>
-  );
+  ));
   const choiceButtons = (words: (a: MarkAction) => string) =>
     choices.map((a) => (
       <Button key={a} variant={a === 'complete' ? 'primary' : 'secondary'} onClick={() => setAction(a)}>
@@ -238,8 +256,7 @@ export const MarkLessonDialog: React.FC<MarkLessonDialogProps> = ({
       <GlassWindow
         title="Mark lessons"
         line={!ended && `${series.at} of ${series.of}`}
-        // Its place in the history is the page's own (useBackCloses).
-        hasPlace
+        hasPlace={series.hasPlace}
         justShows={Boolean(ended)}
         saving={saving}
         onClose={onClose}

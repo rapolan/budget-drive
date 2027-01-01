@@ -133,11 +133,12 @@ export const getAllStudents = asyncHandler(async (req: Request, res: Response) =
   });
 });
 
-/** Who asks for the overview: only owner and admin hear who can be deleted, only the office who is ready to finish. */
+/** Who asks for the overview: only owner and admin hear who can be deleted, only the office who is ready to finish and how many have a lesson to mark. */
 const overviewViewer = ({ user }: Request) => {
   if (user?.role === 'instructor') return { instructor: { instructorId: user.instructorId } };
   const mayDelete = user?.role === 'owner' || user?.role === 'admin';
-  return { mayDelete, mayFinish: mayDelete || user?.role === 'staff' };
+  const office = mayDelete || user?.role === 'staff';
+  return { mayDelete, mayFinish: office, mayMark: office };
 };
 
 /**
@@ -168,8 +169,11 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
   if ((step === 'finish' || group === 'finish') && !viewer.mayFinish) {
     throw new AppError('Access denied: only the office finishes a program', 403);
   }
+  if (step === 'mark' && !viewer.mayMark) {
+    throw new AppError('Access denied: only the office marks lessons here', 403);
+  }
 
-  const { rows, total, counts, standings } = await studentOverviewService.getStudentOverview(
+  const { rows, total, counts, standings, lessonEndsAt } = await studentOverviewService.getStudentOverview(
     tenantId,
     { status, step, program, only, group, sort, page, limit },
     viewer
@@ -182,6 +186,7 @@ export const getStudentOverview = asyncHandler(async (req: Request, res: Respons
     data: shown.map((student, i) => ({ ...student, ...rows[i].step })),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     counts,
+    ...(lessonEndsAt !== undefined && { lessonEndsAt }),
   });
 });
 

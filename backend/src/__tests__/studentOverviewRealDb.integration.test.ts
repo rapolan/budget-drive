@@ -27,7 +27,7 @@ const SCHOOL_TZ = 'America/Los_Angeles';
 const PASSWORD_HASH = '$2b$10$' + 'x'.repeat(53);
 const API = '/api/v1/students';
 
-type Case = (typeof nextStepCases)[number];
+type Case = Omit<(typeof nextStepCases)[number], 'lessons' | 'followUp'> & { lessons: { day: number; status: string; over?: boolean }[]; followUp?: boolean };
 interface Row {
   id: string;
   fullName: string;
@@ -148,6 +148,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         toPay: number | null;
         followUp: number;
         toFinish: number | null;
+        toMark: number | null;
         groups: { finish: number; next: number; track: number; quiet: number };
       };
     };
@@ -243,7 +244,9 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const enrollmentId = btwId ?? deId;
     let lessonId: string | null = null;
     for (const lesson of facts.lessons ?? []) {
-      lessonId = await addLesson(s, enrollmentId!, lesson.day, lesson.status);
+      // Of today: over since midnight, or not before the end of the day, whatever time it is now.
+      const [start, end] = lesson.day !== 0 ? [] : lesson.over ? ['00:00', '00:01'] : ['21:59', '23:59'];
+      lessonId = await addLesson(s, enrollmentId!, lesson.day, lesson.status, start, s.instructorId, end);
     }
     if (facts.credit) {
       await insert('payments', {
@@ -282,7 +285,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       related_entity_id: studentId,
     });
 
-  const addLesson = (s: School, enrollmentId: string, day: number | string, status: string, start = '09:00', instructor = s.instructorId) =>
+  const addLesson = (s: School, enrollmentId: string, day: number | string, status: string, start = '09:00', instructor = s.instructorId, end = `${String(Number(start.slice(0, 2)) + 2).padStart(2, '0')}:00`) =>
     insert('lessons', {
       tenant_id: s.tid,
       enrollment_id: enrollmentId,
@@ -290,14 +293,14 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       lesson_type: 'behind_wheel',
       date: typeof day === 'string' ? day : localDay(day),
       start_time: start,
-      end_time: `${String(Number(start.slice(0, 2)) + 2).padStart(2, '0')}:00`,
+      end_time: end,
       duration: 120,
       cost: 0,
       status,
     });
 
   const caseNamed = (name: string) => {
-    const found = nextStepCases.find((c) => c.name === name);
+    const found = (nextStepCases as Case[]).find((c) => c.name === name);
     if (!found) throw new Error(`no such case: ${name}`);
     return found;
   };
@@ -354,7 +357,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     }
 
     big = await makeSchool('big');
-    const calm = nextStepCases.filter((c) => !['no_show'].includes(c.expect.reason ?? ''));
+    const calm = (nextStepCases as unknown as Case[]).filter((c) => c.expect.reason !== 'no_show' && !c.noShowAlert);
     for (let i = 0; i < 119; i++) {
       await seed(big, {
         ...(calm[i % calm.length] as Case),
@@ -455,7 +458,8 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       if (!TEST_DATABASE_URL) return;
       const page1 = await overview(big);
       expect(page1.pagination).toEqual({ page: 1, limit: 50, total: 120, totalPages: 3 });
-      expect(page1.data.map((r) => r.id)).toContain(oldestNoShow);
+      // The lessons to mark come first; of who is to call it is on the first page.
+      expect((await overview(big, '?step=call')).data.map((r) => r.id)).toContain(oldestNoShow);
       expect((await overview(big, '?only=no_show')).data.map((r) => r.id)).toEqual([oldestNoShow]);
     });
 
@@ -469,6 +473,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       expect(counts.groups).toEqual({ finish: inGroup('finish'), next: inGroup('next'), track: inGroup('track'), quiet: inGroup('quiet') });
       for (const [step, expected] of [
         ['finish', counts.toFinish],
+        ['mark', counts.toMark],
         ['book', counts.toBook],
         ['pay', counts.toPay],
         ['call', counts.followUp],
@@ -480,7 +485,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
       }
       // A student can need a call, a lesson and a payment all at once.
       const needing = new Set<string>();
-      for (const step of ['book', 'pay', 'call']) for (const r of await everyPage(big, `&step=${step}`, 100)) needing.add(r.id);
+      for (const step of ['mark', 'book', 'pay', 'call']) for (const r of await everyPage(big, `&step=${step}`, 100)) needing.add(r.id);
       expect(counts.toBook + counts.toPay! + counts.followUp).toBeGreaterThan(needing.size);
       // "To pay" is any money owed, quiet students too.
       const owing = all.filter((r) => (r.balance as { owed: number }).owed > 0 || r.hasOutstandingFee);
@@ -609,6 +614,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         toPay: 0,
         followUp: 0,
         toFinish: 0,
+        toMark: 0,
         groups: { finish: 0, next: 0, track: 0, quiet: 0 },
       });
     });
@@ -642,24 +648,26 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     await addLesson(s, enrollment, '2027-03-10', 'scheduled');
     await pool.query(`UPDATE students SET learner_permit_expiration = '2027-03-10' WHERE id = $1`, [student]);
 
-    const at = async (instant: string) => {
+    const list = async (instant: string, query = '') => {
       vi.useFakeTimers({ toFake: ['Date'], now: new Date(instant) });
-      const [row] = (await overview(s)).data;
+      const { data } = await overview(s, query);
       vi.useRealTimers();
-      return row;
+      return data;
     };
+    const at = async (instant: string) => (await list(instant))[0];
+    const followUp = async (instant: string) => (await list(instant, '?step=call')).map((r) => r.id);
     // Mar 9, 11:59 PM there; already Mar 10 in UTC: the lesson is tomorrow.
     expect(await at('2027-03-10T07:59:00Z')).toMatchObject({ nextStep: 'pay', attention: false });
     // Mar 10, 12:01 AM: the lesson is today.
     expect(await at('2027-03-10T08:01:00Z')).toMatchObject({ nextStep: 'pay', attention: true });
-    // Mar 10, 11:59 PM: still today, the permit still valid.
-    expect(await at('2027-03-11T07:59:00Z')).toMatchObject({ nextStep: 'pay', nextLesson: { date: '2027-03-10' } });
-    // Mar 11, 12:01 AM: the permit has expired.
-    expect(await at('2027-03-11T08:01:00Z')).toMatchObject({
-      nextStep: 'call',
-      reason: { code: 'permit_expired', date: '2027-03-10' },
-      nextLesson: null,
-    });
+    // Mar 10, 10:59 AM: the lesson is on, and still the next one.
+    expect(await at('2027-03-10T18:59:00Z')).toMatchObject({ nextStep: 'pay', nextLesson: { date: '2027-03-10' } });
+    // Mar 10, 11:59 PM: still today, the permit still valid; the lesson is over and nobody marked it.
+    expect(await at('2027-03-11T07:59:00Z')).toMatchObject({ nextStep: 'mark', nextLesson: null });
+    expect(await followUp('2027-03-11T07:59:00Z')).toEqual([]);
+    // Mar 11, 12:01 AM: the permit has expired, which is to follow up; the lesson still comes first.
+    expect(await at('2027-03-11T08:01:00Z')).toMatchObject({ nextStep: 'mark', nextLesson: null });
+    expect(await followUp('2027-03-11T08:01:00Z')).toEqual([student]);
   });
 
   it('every row has exactly the fields GET /students returns, plus the new ones', async () => {
@@ -669,7 +677,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const rows = await everyPage(big, '', 100);
     expect(rows).toHaveLength(byId.size);
     for (const row of rows) {
-      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, canDelete: _9, contactedOn: _10, ...rest } = row;
+      const { nextStep: _1, attention: _2, reason: _3, nextLesson: _4, group: _5, noShowAlert: _6, scheduledLessons: _7, scheduledDrivingLessons: _8, canDelete: _9, contactedOn: _10, lessonsToMark: _11, ...rest } = row;
       expect(rest).toEqual(byId.get(row.id));
     }
   });
@@ -679,7 +687,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     const res = await get(big, '?page=1&limit=50&status=active');
     expect(Object.keys(res.body).sort()).toEqual(['data', 'pagination', 'statusCounts', 'success']);
     expect(res.body.data).toHaveLength(50);
-    for (const field of ['nextStep', 'attention', 'reason', 'nextLesson', 'group', 'noShowAlert', 'scheduledLessons', 'scheduledDrivingLessons', 'contactedOn']) {
+    for (const field of ['nextStep', 'attention', 'reason', 'nextLesson', 'group', 'noShowAlert', 'scheduledLessons', 'scheduledDrivingLessons', 'contactedOn', 'lessonsToMark']) {
       expect(res.body.data[0]).not.toHaveProperty(field);
     }
     const created = res.body.data.map((r: Row) => r.createdAt as string);
@@ -739,6 +747,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         toPay: 0,
         followUp: 0,
         toFinish: 0,
+        toMark: 0,
         groups: { finish: 0, next: 0, track: 0, quiet: 0 },
       });
       if (tableLoadError) throw tableLoadError;

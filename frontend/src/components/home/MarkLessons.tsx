@@ -7,7 +7,7 @@ import { MarkLessonDialog, type MarkableLesson } from './MarkLessonDialog';
 
 interface MarkLessonsProps {
   /** The Review Queue's lessons, in its order. Fixed when the panel opens. */
-  lessons: ReviewQueueLesson[];
+  lessons: Omit<ReviewQueueLesson, 'instructorId'>[];
   /** Whether a lesson still waits to be marked, by the newest answer. */
   waiting: (id: string) => boolean;
   /** When that answer came: a later one is looked at again, also when it says the same. */
@@ -16,6 +16,8 @@ interface MarkLessonsProps {
   left: number;
   clock: SchoolClock;
   busyRef: React.MutableRefObject<boolean>;
+  /** Its place in the history is the page's own (useBackCloses). */
+  hasPlace: boolean;
   fallbackRef: React.RefObject<HTMLElement | null>;
   onMarked: (lesson: MarkableLesson) => void;
   onClose: () => void;
@@ -28,7 +30,7 @@ const noLonger = (names: string[]) =>
  * Marking lessons one after another (docs/ARCHITECTURE.md §104): which lesson
  * is next. Every step of marking one is MarkLessonDialog's.
  */
-export const MarkLessons: React.FC<MarkLessonsProps> = ({ lessons, waiting, readAt, left, clock, busyRef, fallbackRef, onMarked, onClose }) => {
+export const MarkLessons: React.FC<MarkLessonsProps> = ({ lessons, waiting, readAt, left, clock, busyRef, hasPlace, fallbackRef, onMarked, onClose }) => {
   // The badges they earn come together, at the end.
   useHoldBadges();
   const [list] = useState(lessons);
@@ -77,6 +79,7 @@ export const MarkLessons: React.FC<MarkLessonsProps> = ({ lessons, waiting, read
         said: [did, note, next].filter(Boolean).join('. '),
         onSkip: () => moveOn('Skipped'),
         busyRef,
+        hasPlace,
       }}
     />
   );

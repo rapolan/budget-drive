@@ -126,24 +126,35 @@ export interface WriteOffEntry {
 
 // The Students page (docs/ARCHITECTURE.md §108): GET /students/overview.
 // Mirrors backend/src/types StudentStepFields and StudentOverviewCounts.
-export type StudentNextStep = 'call' | 'pay' | 'book' | 'add' | 'finish';
+export type StudentNextStep = 'mark' | 'call' | 'pay' | 'book' | 'add' | 'finish';
 /** 'finish': ready to finish a program. Only the office has anybody in it. */
 export type StudentGroup = 'finish' | 'next' | 'track' | 'quiet';
 
 /** Why: a code and its numbers. The words are in utils/studentCards.ts. */
 export type StudentReason =
+  | { code: 'not_marked'; date: string; count: number }
   | { code: 'permit_expired' | 'cancelled' | 'no_show'; date: string }
   | { code: 'no_lessons' | 'lesson_gap' | 'quiet'; date: string; days: number }
   | { code: 'owes'; amount: number; feeAmount?: number }
   | { code: 'fee'; feeAmount: number }
   | { code: 'no_lesson_booked' | 'no_birth_date' | 'no_guardian' | 'no_program' | 'lessons_done' | 'class_done' | 'suspended' | 'inactive' };
 
+/** Its day and times are the school's. */
+export interface StudentLesson {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  instructorName: string | null;
+}
+
 export interface OverviewStudent extends Student {
   nextStep: StudentNextStep | null;
   attention: boolean;
   reason: StudentReason | null;
-  /** School-local day and times. */
-  nextLesson: { id: string; date: string; startTime: string; endTime: string; instructorName: string | null } | null;
+  nextLesson: StudentLesson | null;
+  /** Over, and nobody marked them (§108): oldest first, also of a student who isn't active. */
+  lessonsToMark?: StudentLesson[];
   /** null for a student who isn't active. */
   group: StudentGroup | null;
   scheduledLessons: number;
@@ -177,12 +188,14 @@ export interface OverviewCounts {
   followUp: number;
   /** null: this role finishes no program. */
   toFinish: number | null;
+  /** Students with a lesson to mark, whatever became of them. null: this role marks none here. */
+  toMark: number | null;
   groups: Record<StudentGroup, number>;
 }
 
 export interface OverviewQuery {
   status?: StudentLifecycleStatus;
-  step?: 'finish' | 'book' | 'pay' | 'call';
+  step?: 'mark' | 'finish' | 'book' | 'pay' | 'call';
   program?: 'btw' | 'de';
   only?: 'no_show' | 'turning_18' | 'needs_guardian';
   group?: StudentGroup;
@@ -248,7 +261,7 @@ export const studentsApi = {
   getOverview: async (query: OverviewQuery, page: number, limit = 50) => {
     const params = new URLSearchParams();
     for (const [name, value] of Object.entries({ ...query, page, limit })) if (value !== undefined) params.set(name, String(value));
-    const response = await apiClient.get<PaginatedResponse<OverviewStudent> & { counts: OverviewCounts }>(`/students/overview?${params}`);
+    const response = await apiClient.get<PaginatedResponse<OverviewStudent> & { counts: OverviewCounts; lessonEndsAt?: string | null }>(`/students/overview?${params}`);
     return { ...response.data, data: response.data.data.map(withNumbers) };
   },
 

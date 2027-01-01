@@ -568,13 +568,15 @@ export interface StudentBalance {
 }
 
 // The Students page (GET /students/overview, docs/ARCHITECTURE.md §108).
-export type StudentNextStep = 'call' | 'pay' | 'book' | 'add' | 'finish';
+export type StudentNextStep = 'mark' | 'call' | 'pay' | 'book' | 'add' | 'finish';
 // 'finish': the next step is to finish a program. Only the office hears it; for anyone else
 // such a student is in 'next' (studentOverviewService).
 export type StudentGroup = 'finish' | 'next' | 'track' | 'quiet';
 
 /** Why: a code and its numbers. The frontend writes the words. */
 export type StudentNextStepReason =
+  // Lessons that are over and nobody marked: how many, and the day of the oldest.
+  | { code: 'not_marked'; date: string; count: number }
   | { code: 'permit_expired' | 'cancelled' | 'no_show'; date: string }
   | { code: 'no_lessons' | 'lesson_gap' | 'quiet'; date: string; days: number }
   | { code: 'owes'; amount: number; feeAmount?: number }
@@ -604,6 +606,9 @@ export interface StudentStepFields {
   attention: boolean;
   reason: StudentNextStepReason | null;
   nextLesson: StudentNextLesson | null;
+  // The lessons somebody has to mark (dashboardService.loadLessonsToMark), oldest first,
+  // whatever became of the student. For an instructor the field isn't there.
+  lessonsToMark?: StudentNextLesson[];
   // null for a student who isn't active.
   group: StudentGroup | null;
   // Lessons still 'scheduled', also one in the past nobody marked: a program
@@ -651,6 +656,8 @@ export interface StudentOverviewCounts {
   followUp: number;
   // null: this role finishes no program.
   toFinish: number | null;
+  // Every student with a lesson to mark, also one who isn't active. null: this role marks none here.
+  toMark: number | null;
   groups: Record<StudentGroup, number>;
 }
 

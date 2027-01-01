@@ -36,6 +36,8 @@ export interface LessonFacts {
   lastMissed: { date: string; status: 'cancelled' | 'no_show' } | null;
   /** First lesson completed, or booked for today or earlier and not marked yet. */
   firstTaken: string | null;
+  /** The lessons to mark (dashboardService.loadLessonsToMark): how many, and the oldest. */
+  toMark: { count: number; date: string; startTime: string } | null;
 }
 
 export const NO_LESSONS: LessonFacts = {
@@ -48,6 +50,7 @@ export const NO_LESSONS: LessonFacts = {
   lastCompleted: null,
   lastMissed: null,
   firstTaken: null,
+  toMark: null,
 };
 
 export interface NextStepFacts {
@@ -77,7 +80,9 @@ export interface NextStepResult {
   /** The day the attention started, to put the oldest first. Not sent. */
   since: string | null;
   /** Which filters the student is in; more than one can be true. */
-  fits: { call: boolean; pay: boolean; book: boolean; finish: boolean };
+  fits: { mark: boolean; call: boolean; pay: boolean; book: boolean; finish: boolean };
+  /** Why to call, also where another step comes before it. Not sent. */
+  callFor: StudentNextStepReason | null;
 }
 
 type Dated = { reason: StudentNextStepReason; since: string };
@@ -101,6 +106,8 @@ function quietReason(facts: NextStepFacts): StudentNextStepReason | null {
   const { btw, de, lessons, today } = facts;
   const paused = isPaused(btw) ? btw : !isActive(btw) && isPaused(de) ? de : null;
   if (paused) return { code: paused.status === 'suspended' ? 'suspended' : 'inactive' };
+  // The days since a lesson mean nothing while another one waits to be marked.
+  if (lessons.toMark) return null;
   if (isActive(btw) && !allHoursDone(facts) && lessons.upcoming === 0 && lessons.lastPast) {
     const days = daysBetweenTenantDates(lessons.lastPast, today);
     if (days > QUIET_AFTER_DAYS) return { code: 'quiet', date: lessons.lastPast, days };
@@ -120,6 +127,8 @@ function followUp(facts: NextStepFacts): Dated | null {
     return { reason: { code: 'permit_expired', date: permitExpiration }, since: permitExpiration };
   }
   if (contactedLately(facts)) return null;
+  // What became of that lesson decides about everything below.
+  if (lessons.toMark) return null;
   if (lessons.total === 0) {
     const days = daysBetweenTenantDates(btw.enrollmentDate, today);
     return days > NEW_STUDENT_DAYS
@@ -147,10 +156,26 @@ function missing(facts: NextStepFacts): StudentNextStepReason | null {
   return null;
 }
 
+/** The step itself. It is also the only one of a student who isn't active: see studentOverviewService. */
+export const markFirst = ({ count, date, startTime }: NonNullable<LessonFacts['toMark']>) => ({
+  nextStep: 'mark' as const,
+  attention: true,
+  reason: { code: 'not_marked' as const, date, count },
+  since: `${date} ${startTime}`,
+});
+
 export function nextStepFor(facts: NextStepFacts): NextStepResult {
   const { btw, de, lessons, owed, fee } = facts;
   const owes = owed > 0 || fee !== null;
   const quiet = quietReason(facts);
+  const call: Dated | null = quiet
+    ? null
+    : (followUp(facts) ??
+      (facts.noShowFollowUp ? { reason: { code: 'no_show', date: facts.noShowFollowUp }, since: facts.noShowFollowUp } : null));
+  const callFor = call?.reason ?? null;
+  // Before everything else, also before quiet: completed, missed or cancelled,
+  // the answer can change all that follows (§108).
+  if (lessons.toMark) return { ...markFirst(lessons.toMark), group: 'next', fits: { mark: true, call: call !== null, pay: owes, book: false, finish: false }, callFor };
   if (quiet) {
     return {
       group: 'quiet',
@@ -158,20 +183,18 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
       attention: false,
       reason: quiet,
       since: null,
-      fits: { call: false, pay: owes, book: false, finish: false },
+      fits: { mark: false, call: false, pay: owes, book: false, finish: false },
+      callFor,
     };
   }
 
-  const call: Dated | null =
-    followUp(facts) ??
-    (facts.noShowFollowUp ? { reason: { code: 'no_show', date: facts.noShowFollowUp }, since: facts.noShowFollowUp } : null);
   const classDone = isActive(de) && de!.allDaysAttended;
   // Only a drive brings the hours closer: another kind of lesson on the calendar
   // is not the one to book. It does keep Finish waiting, like any booked lesson.
   const drivingDone = isActive(btw) && btw!.hoursDone && lessons.drivingScheduled === 0;
   const book = isActive(btw) && lessons.drivingUpcoming === 0 && !drivingDone;
 
-  const fits = { call: call !== null, pay: owes, book, finish: false };
+  const fits = { mark: false, call: call !== null, pay: owes, book, finish: false };
   const next = (nextStep: StudentNextStep, reason: StudentNextStepReason, attention = false, since: string | null = null) => ({
     group: 'next' as const,
     nextStep,
@@ -179,6 +202,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
     reason,
     since,
     fits,
+    callFor,
   });
   const finish = (reason: StudentNextStepReason) => ({ ...next('finish', reason), group: 'finish' as const, fits: { ...fits, finish: true } });
 
@@ -197,7 +221,7 @@ export function nextStepFor(facts: NextStepFacts): NextStepResult {
   if (lacks) return next('add', lacks);
   if (allHoursDone(facts)) return finish({ code: 'lessons_done' });
   if (classDone) return finish({ code: 'class_done' });
-  return { group: 'track', nextStep: null, attention: false, reason: null, since: null, fits };
+  return { group: 'track', nextStep: null, attention: false, reason: null, since: null, fits, callFor };
 }
 
 /** The first later day on which the student is to call again, and why. */
@@ -216,8 +240,8 @@ export interface NextCall {
 export function nextCallOf(facts: NextStepFacts, dayAfter: (days: number) => Pick<NextStepFacts, 'today' | 'todayStart'>): NextCall | null {
   for (let days = 1; days <= GAP_MIN_DAYS; days++) {
     const day = dayAfter(days);
-    const { nextStep, reason } = nextStepFor({ ...facts, ...day });
-    if (nextStep === 'call') return { date: day.today, reason: reason!.code };
+    const { callFor } = nextStepFor({ ...facts, ...day });
+    if (callFor) return { date: day.today, reason: callFor.code };
   }
   return null;
 }

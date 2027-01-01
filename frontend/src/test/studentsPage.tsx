@@ -25,7 +25,7 @@ export const TENANT_NOW = {
   monthBoundaries: { start: '2026-12-01', end: '2026-12-31' },
 };
 
-type Fits = { finish?: boolean; call?: boolean; pay?: boolean; book?: boolean };
+type Fits = { mark?: boolean; finish?: boolean; call?: boolean; pay?: boolean; book?: boolean };
 /** A row as the server holds it; `fits` and `only` are what its filters look at. */
 export type Row = OverviewStudent & { fits: Fits; only?: string[] };
 
@@ -132,6 +132,12 @@ export const fee = (amount: number, over: object = {}, reasons = ['no_show']) =>
 export const book = (over: Record<string, unknown> = {}) => ({ nextStep: 'book', reason: { code: 'no_lesson_booked' }, group: 'next', fits: { book: true }, ...over });
 export const add = (code: string, over: object = {}) => ({ nextStep: 'add', reason: { code }, group: 'next', ...over });
 export const finish = (over: object = {}) => ({ nextStep: 'finish', reason: { code: 'lessons_done' }, group: 'finish', fits: { finish: true }, ...btw(3, 3), ...over });
+/** `days`: of the lessons that are over and nobody marked, oldest first. Other filters they are in go in `fits`. */
+export const mark = (days: string[], { fits = {}, ...over }: { fits?: Fits; [field: string]: unknown } = {}) => ({
+  nextStep: 'mark', attention: true, reason: { code: 'not_marked', date: days[0], count: days.length }, group: 'next',
+  lessonsToMark: days.map((date, n) => ({ id: `m-${n + 1}`, date, startTime: '09:00:00', endTime: '11:00:00', instructorName: 'Dana Kim' })),
+  scheduledLessons: days.length, fits: { mark: true, ...fits }, ...over,
+});
 export const quiet = (days = 75, over: object = {}) => ({ reason: { code: 'quiet', date: '2026-10-10', days }, group: 'quiet', ...over });
 
 const start = () => ({
@@ -167,6 +173,8 @@ const start = () => ({
   holdWhen: (() => undefined) as (call: string, query: Record<string, string>) => Promise<void> | undefined,
   /** What a save changes: "METHOD /path" to what the server then does, and answers. */
   after: {} as Record<string, (body: any) => unknown>,
+  /** When a lesson of today ends (GET /students/overview). */
+  lessonEndsAt: null as string | null,
   calls: [] as { call: string; query: Record<string, string>; body: any }[],
   refused: [] as string[],
 });
@@ -228,10 +236,10 @@ const adapter: AxiosAdapter = async (config) => {
   if (school.fail[called]) throw fail(school.fail[called]);
 
   if (called === 'GET /students/overview') {
-    const { status = query.only ? undefined : 'active', step, program, only, group, sort = 'next_step' } = query;
+    const { status = query.only || query.step === 'mark' ? undefined : 'active', step, program, only, group, sort = 'next_step' } = query;
     const [page, limit] = [Number(query.page ?? 1), Number(query.limit ?? 50)];
-    if (limit > 100 || ((step || group) && status !== 'active')) throw fail(400);
-    if ((step === 'finish' || group === 'finish') && !mayFinish()) throw fail(403);
+    if (limit > 100 || ((step || group) && status && status !== 'active')) throw fail(400);
+    if ((step === 'finish' || step === 'mark' || group === 'finish') && !mayFinish()) throw fail(403);
     const inProgram = rows.filter((r) => !program || (program === 'btw' ? r.activeEnrollment : r.deEnrollment));
     const active = inProgram.filter((r) => r.lifecycleStatus === 'active');
     let found = inProgram.filter(
@@ -247,8 +255,10 @@ const adapter: AxiosAdapter = async (config) => {
       pagination: { page, limit, total: found.length, totalPages: Math.ceil(found.length / limit) },
       counts: {
         lifecycle: { active: lifecycle('active'), dropped: lifecycle('dropped'), completed: lifecycle('completed'), archived: lifecycle('archived') },
-        toBook: size((r) => r.fits.book), toPay: size((r) => r.fits.pay), followUp: size((r) => r.fits.call), toFinish: mayFinish() ? size((r) => r.fits.finish) : null, groups,
+        toBook: size((r) => r.fits.book), toPay: size((r) => r.fits.pay), followUp: size((r) => r.fits.call), toFinish: mayFinish() ? size((r) => r.fits.finish) : null,
+        toMark: mayFinish() ? inProgram.filter((r) => r.fits.mark).length : null, groups,
       },
+      lessonEndsAt: school.lessonEndsAt,
     });
   }
   if (called === 'GET /students/numbers') return done(school.numbers);

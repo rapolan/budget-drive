@@ -20,9 +20,12 @@ interface Case {
   de: { status: string; completed: boolean; mode: 'classroom' | 'online'; days: number } | null;
   /** Hours at another school (§123). */
   elsewhere?: number;
-  lessons: { day: number; status: Lesson['status'] }[];
+  /** `over`: of today, and its end time has passed. */
+  lessons: { day: number; status: Lesson['status']; over?: boolean }[];
   noShowAlert: boolean;
   status: string;
+  /** In "Follow up" too, although another step comes first. */
+  followUp?: boolean;
   expect: { group: string; step: string | null; attention: boolean; reason: string | null };
 }
 
@@ -30,10 +33,11 @@ const CASES: Case[] = JSON.parse(readFileSync(resolve(__dirname, '../../../../ba
 const TODAY = '2027-01-14';
 const NOW = parseLocalDate(TODAY);
 const day = (n: number) => `${addCalendarDays(TODAY, n)}T00:00:00.000Z`;
+const TIME = '12:00';
 const REQUIRED = 6; // hours; each lesson is 2
 
 function build(c: Case) {
-  const lessons = c.lessons.map((l, i) => ({ id: `l${i}`, studentId: 's', date: day(l.day), startTime: '09:00:00', status: l.status }) as unknown as Lesson);
+  const lessons = c.lessons.map((l, i) => ({ id: `l${i}`, studentId: 's', date: day(l.day), ...(l.day === 0 && !l.over ? { startTime: '13:00:00', endTime: '15:00:00' } : { startTime: '09:00:00', endTime: '11:00:00' }), status: l.status }) as unknown as Lesson);
   const done = c.lessons.filter((l) => l.status === 'completed').length;
   const adult = c.birth === 'adult';
   const activeEnrollment = c.btw && ({ id: 'e', status: c.btw.status, completed: c.btw.completed, enrollmentDate: day(c.btw.enrolledDay) } as unknown as ActiveEnrollmentSummary);
@@ -64,15 +68,16 @@ describe('the shared table of next-step cases', () => {
 
   it.each(CASES.map((c) => [c.name, c] as const))('%s', (_name, c) => {
     const { student, lessons } = build(c);
-    const { status, displayStatus, reason: why, actionRequired } = computeStudentStatus(student, lessons, NOW, student.activeEnrollment ?? null);
+    const { status, displayStatus, reason: why, actionRequired } = computeStudentStatus(student, lessons, NOW, student.activeEnrollment ?? null, TIME);
     expect(status).toBe(c.status);
     // Home's "to follow up" has exactly who the Follow up filter on Students has.
-    expect(isToFollowUp(student, lessons, NOW, c.noShowAlert)).toBe(c.expect.step === 'call');
+    expect(isToFollowUp(student, lessons, NOW, c.noShowAlert, TIME)).toBe(c.expect.step === 'call' || c.followUp === true);
 
     // Asking to follow up here is asking to call there, and the other way
     // round but for a no-show follow-up, which Home counts by itself.
     const { step, group, reason } = c.expect;
-    if (status === 'needs_attention') expect(step).toBe('call');
+    if (status === 'needs_attention') expect(step).toBe(c.followUp ? 'mark' : 'call');
+    if (status === 'to_mark') expect(step).toBe('mark');
     if (step === 'call' && !c.noShowAlert) expect(status).toBe('needs_attention');
     // Gone quiet there is "Inactive" here (which also stands for no program).
     if (group === 'quiet' && c.btw) expect(status).toBe('inactive');

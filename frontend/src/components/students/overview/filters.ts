@@ -28,6 +28,7 @@ export const SORTS: [Sort, string][] = [
   ['progress', 'Closest to done'],
 ];
 export const STEPS: { step: Step; name: string; nobody: string }[] = [
+  { step: 'mark', name: 'To mark', nobody: 'Nobody to mark' },
   { step: 'finish', name: 'To finish', nobody: 'Nobody to finish' },
   { step: 'book', name: 'To book', nobody: 'Nobody to book' },
   { step: 'pay', name: 'To pay', nobody: 'Nobody to pay' },
@@ -51,7 +52,7 @@ export function readFilters(stored: string): StudentFilters {
     const one = <T extends string>(value: unknown, of: readonly T[], otherwise: T) => (of.includes(value as T) ? (value as T) : otherwise);
     return {
       status: one(kept.status, ['active', 'dropped', 'completed', 'archived'], 'active'),
-      step: one(kept.step, ['', 'finish', 'book', 'pay', 'call'], ''),
+      step: one(kept.step, ['', 'mark', 'finish', 'book', 'pay', 'call'], ''),
       program: one(kept.program, ['all', 'btw', 'de'], 'all'),
       sort: one(kept.sort, SORTS.map(([sort]) => sort), 'next_step'),
       only: one(kept.only, ['', 'no_show', 'turning_18', 'needs_guardian'], ''),
@@ -62,8 +63,8 @@ export function readFilters(stored: string): StudentFilters {
 }
 
 export const queryOf = ({ status, step, program, sort, only }: StudentFilters): OverviewQuery => ({
-  // A link's list is about every student it fits, not only the active ones.
-  status: only ? undefined : status,
+  // A link's list is about every student it fits, not only the active ones, and so is "To mark".
+  status: only || step === 'mark' ? undefined : status,
   step: step || undefined,
   only: only || undefined,
   program: program === 'all' ? undefined : program,

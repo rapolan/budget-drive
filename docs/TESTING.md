@@ -4384,6 +4384,25 @@ By hand, as the owner, with a 16-year-old who has a guardian, owes nothing and h
 4. Reopen the program in the full record. **Pass looks like:** **Finish** is back.
 5. The same with a no-show follow-up open. **Pass looks like:** **Call**; after "Mark as contacted", **Finish**, and the message names no day.
 
+**A lesson nobody marked comes first (feat/mark-on-students)**
+
+```
+cd backend && TZ=UTC TEST_DATABASE_URL=... npx vitest run lessonsToMark studentOverviewRealDb studentNextStep reviewQueue pageNumbers
+cd frontend && npx vitest run markOnStudents nextStepCases studentStatus Dashboard.needsYou
+```
+
+- The situations are "not marked: ..." in `fixtures/nextStepCases.json`, for both sides. There `over: true` is a lesson of today that is over, and `followUp: true` a student who is in Follow up although the step is mark.
+- `studentStatus.ts` takes the school's time (HH:MM) as its last argument: whether a lesson of today is over depends on it.
+- `lessonsToMarkRealDb`: the pill, the list, its pages and the Review Queue name the same students, also a dropped, completed and archived one; before, during and after a lesson in three time zones and around midnight; marked each way; too late; who sees what; two schools.
+- `markOnStudents.test.tsx`: the words, the three views, the pill, one and three lessons, one skipped, a double press, somebody faster, a lesson that ends while the page is open, a viewer.
+
+By hand, as the owner, with a 16-year-old who has 4 of 6 hours and a lesson a few days ago that nobody marked:
+1. Open Students. **Pass looks like:** the card is the first of "Next step", yellow, "Dec 27 not marked yet" with **Mark**. "To mark 1" is right after "Active". Not in "To book".
+2. Open the student. **Pass looks like:** the yellow line has the day and time, with **Mark lesson**, and "Next lesson" says "None booked".
+3. Open a second tab, mark the lesson there as a no-show, then press **Mark**, **Completed**, **Mark completed** in the first. **Pass looks like:** "Somebody already marked this lesson as a no-show. Nothing was changed.", and behind it the student is to call.
+4. Book a lesson that ends in two minutes, and leave Students open. **Pass looks like:** the card turns yellow by itself.
+5. Sign in as a viewer. **Pass looks like:** the same words, no **Mark** and no "To mark".
+
 **Ready to finish, everywhere (feat/finish-student)**
 
 ```

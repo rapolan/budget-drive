@@ -235,13 +235,14 @@ describe.skipIf(!TEST_DATABASE_URL)('real-Postgres: the numbers on Students and 
   });
 
   describe('Students: lesson booked', () => {
-    it('active students with a scheduled lesson from today on, once each', async () => {
+    it('active students with a scheduled lesson still to come, once each', async () => {
       const s = await makeSchool();
       at('2027-01-15T05:00:00Z'); // January 14, 9 PM
       const booked = await student(s, LONG_AGO);
       await lesson(s, '2027-01-14', { on: booked.enrollments[0] });
       await lesson(s, '2027-01-20', { on: booked.enrollments[0] });
-      await lesson(s, '2027-01-14'); // today, though its time is over: as the overview has it
+      await lesson(s, '2027-01-14'); // today, but over: nobody marked it yet
+      await lesson(s, '2027-01-14', { from: '20:30', to: '22:30' }); // going on now
       await lesson(s, '2027-01-20', { type: 'road_test_prep' }); // every kind of lesson
       await lesson(s, '2027-01-13'); // not marked yet, not upcoming
       for (const status of ['completed', 'cancelled', 'no_show'] as const) await lesson(s, '2027-01-20', { status });
@@ -404,7 +405,7 @@ describe.skipIf(!TEST_DATABASE_URL)('real-Postgres: the numbers on Students and 
   describe('who asks', () => {
     it('the whole school, more than a page of 50, and nothing of another school', async () => {
       const [mine, theirs] = [await makeSchool(), await makeSchool()];
-      at('2027-01-14T20:00:00Z');
+      at('2027-01-14T18:00:00Z'); // 10 AM: today's lesson is going on
       for (const [school, many] of [[mine, 63], [theirs, 2]] as const) {
         for (let i = 0; i < many; i++) {
           const { enrollments } = await student(school, '2027-01-05T18:00:00Z', [{}, { type: 'driver_education', status: 'completed', completedAt: '2027-01-06T18:00:00Z' }]);

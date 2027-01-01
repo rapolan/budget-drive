@@ -6,6 +6,7 @@
  * - scheduled: Has upcoming lesson(s) - active learners
  * - ready_to_book: No upcoming lesson, not completed - needs scheduling, or all
  *   hours done and only to be marked complete
+ * - to_mark: A lesson is over and nobody marked it; what became of it decides what is next
  * - needs_attention: Issues requiring admin action (permit expired, no-shows, long gaps)
  * - completed: Finished all required hours
  * - inactive: Dropped, suspended, or 60+ days no activity
@@ -15,8 +16,9 @@ import type { Student, Lesson, ActiveEnrollmentSummary } from '@/types';
 import { formatLocalDate, parseLocalDate, toDateOnlyString, daysBetween } from './timeFormat';
 import { getCloseOutReasonLabel } from './closeOutReasons';
 import { hoursReached } from './drivingHours';
+import { stateOn } from './lessonsCalendar';
 
-export type ComputedStatus = 'scheduled' | 'ready_to_book' | 'needs_attention' | 'completed' | 'inactive';
+export type ComputedStatus = 'scheduled' | 'ready_to_book' | 'needs_attention' | 'to_mark' | 'completed' | 'inactive';
 
 // A DATE-column value (lessons.date, permit expiration, enrollment_date) is a
 // calendar day. It is TYPED as `Date` but arrives from the API as a
@@ -62,6 +64,13 @@ function byDateDesc(a: Lesson, b: Lesson): number {
 function isUpcomingScheduledLesson(lesson: Lesson, nowDateStr: string): boolean {
   return lesson.status === 'scheduled' && toDateOnlyString(lesson.date) >= nowDateStr;
 }
+
+/**
+ * A lesson of theirs is over and nobody marked it: the rule of the Review Queue
+ * (docs/ARCHITECTURE.md §108; on the server loadLessonsToMark), by the school's clock.
+ */
+const waitsToBeMarked = (studentLessons: Lesson[], today: string, time: string): boolean =>
+  studentLessons.some((lesson) => stateOn(lesson, { today, time }) === 'mark');
 
 const shortMoney = (n: number) => `$${n.toFixed(2).replace(/\.00$/, '')}`;
 
@@ -120,16 +129,21 @@ export interface StatusInfo {
  * 3. Completed - explicit admin-verified completion
  * 4. All hours done - nothing left to book, only to be marked complete
  * 5. 60+ days no activity (only reachable for an enrollment still active
- *    and not completed - every terminal state above already returned)
+ *    and not completed - every terminal state above already returned), and
+ *    not while a lesson waits to be marked
  * 6. Needs Attention - issues requiring action
- * 7. Scheduled - has upcoming lessons
- * 8. Ready to Book - no upcoming lessons, needs scheduling
+ * 7. To mark - a lesson is over and nobody marked it
+ * 8. Scheduled - has upcoming lessons
+ * 9. Ready to Book - no upcoming lessons, needs scheduling
  *
  * `now` is REQUIRED, never defaulted - callers must pass a tenant-resolved
  * instant (e.g. parseLocalDate(tenantNow.today) from TenantContext), never
  * let this fall back to the browser's own clock (see docs/ARCHITECTURE.md
  * §7). A missing `now` is a compile error, not a silent browser-time
  * fallback.
+ *
+ * `time` is the school's time (HH:MM, tenantNow or useSchoolClock): a lesson of
+ * today is over, or it isn't.
  *
  * `activeEnrollment` is REQUIRED (not read from student.activeEnrollment
  * internally) so a future caller can't silently pass a student whose
@@ -143,7 +157,8 @@ export function computeStudentStatus(
   student: Student,
   lessons: Lesson[],
   now: Date,
-  activeEnrollment: ActiveEnrollmentSummary | null
+  activeEnrollment: ActiveEnrollmentSummary | null,
+  time: string
 ): StatusInfo {
   const studentLessons = lessons.filter(l => l.studentId === student.id);
   const nowDateStr = formatLocalDate(now);
@@ -235,11 +250,13 @@ export function computeStudentStatus(
     return { status: 'ready_to_book', displayStatus: 'All hours done', reason: MARK_COMPLETE };
   }
 
+  const waiting = waitsToBeMarked(studentLessons, nowDateStr, time);
+
   // Check for 60+ days of inactivity (no lessons at all, or last lesson was
   // 60+ days ago) - only reachable here, for an enrollment that is still
   // active (every terminal status - withdrawn/suspended/inactive/completed -
   // was already resolved and returned above).
-  if (studentLessons.length > 0 && upcomingLessons.length === 0) {
+  if (!waiting && studentLessons.length > 0 && upcomingLessons.length === 0) {
     const lastLesson = studentLessons
       .filter(l => l.status === 'completed' || l.status === 'cancelled' || l.status === 'no_show')
       .sort(byDateDesc)[0];
@@ -257,13 +274,17 @@ export function computeStudentStatus(
   }
 
   // 3. NEEDS ATTENTION: Issues requiring admin action
-  if (studentNeedsFollowup(student, studentLessons, now, activeEnrollment)) {
+  if (studentNeedsFollowup(student, studentLessons, now, activeEnrollment, time)) {
     return {
       status: 'needs_attention',
       displayStatus: 'Needs Attention',
       reason: getFollowupReason(student, lessons, now, activeEnrollment),
       actionRequired: true,
     };
+  }
+
+  if (waiting) {
+    return { status: 'to_mark', displayStatus: 'Lesson to mark', reason: 'A lesson is over and not marked yet', actionRequired: true };
   }
 
   // 4. SCHEDULED: Has upcoming lesson(s). Count is non-cancelled upcoming
@@ -311,6 +332,9 @@ export function computeStudentStatus(
  * - Recent cancelled/no-show lessons
  * - No lessons booked for 7+ days after enrollment
  *
+ * While a lesson waits to be marked only the permit counts: what became of
+ * that lesson decides about the rest.
+ *
  * Never for a student with all hours done: there is nothing left to book.
  *
  * Note: Students with no upcoming lessons but otherwise OK go to "Ready to Book"
@@ -319,7 +343,8 @@ export function studentNeedsFollowup(
   student: Student,
   studentLessons: Lesson[],
   now: Date,
-  activeEnrollment: ActiveEnrollmentSummary | null
+  activeEnrollment: ActiveEnrollmentSummary | null,
+  time: string
 ): boolean {
   // Don't flag completed, withdrawn, inactive, or suspended students
   if (!activeEnrollment || activeEnrollment.completed || ['withdrawn', 'inactive', 'suspended'].includes(activeEnrollment.status)) {
@@ -341,6 +366,8 @@ export function studentNeedsFollowup(
       return false;
     }
   }
+
+  if (waitsToBeMarked(studentLessons, todayStr, time)) return false;
 
   // 2. New student with no lessons for 7+ days
   if (studentLessons.length === 0) {
@@ -385,8 +412,8 @@ export function studentNeedsFollowup(
  * filter on Students (docs/ARCHITECTURE.md §108), so a no-show follow-up nobody
  * dismissed counts too (`noShowOpen`). Not for who has gone quiet or has left.
  */
-export function isToFollowUp(student: Student, lessons: Lesson[], now: Date, noShowOpen: boolean): boolean {
-  const { status } = computeStudentStatus(student, lessons, now, student.activeEnrollment ?? null);
+export function isToFollowUp(student: Student, lessons: Lesson[], now: Date, noShowOpen: boolean, time: string): boolean {
+  const { status } = computeStudentStatus(student, lessons, now, student.activeEnrollment ?? null, time);
   return status === 'needs_attention' || (noShowOpen && status !== 'inactive' && student.lifecycleStatus === 'active');
 }
 
@@ -470,10 +497,11 @@ export function getNeedsAttentionReasons(
   student: Student,
   lessons: Lesson[],
   now: Date,
-  noShowStudentIds: Set<string>
+  noShowStudentIds: Set<string>,
+  time: string
 ): AttentionReason[] {
   const reasons: AttentionReason[] = [];
-  const statusInfo = computeStudentStatus(student, lessons, now, student.activeEnrollment ?? null);
+  const statusInfo = computeStudentStatus(student, lessons, now, student.activeEnrollment ?? null, time);
   if (statusInfo.status === 'needs_attention') {
     reasons.push({
       label: 'Follow up',

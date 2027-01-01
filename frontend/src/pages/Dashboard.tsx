@@ -97,7 +97,7 @@ export const DashboardPage: React.FC = () => {
   const lessons = lessonsQuery.data?.data;
   const instructors = instructorsQuery.data?.data;
   const students = studentsQuery.data?.data;
-  const needsYou = useNeedsYou(today, lessonsQuery);
+  const needsYou = useNeedsYou(clock, lessonsQuery);
 
   const studentName = useMemo(() => {
     const names = new Map(students?.map((s) => [s.id, s.fullName]));
@@ -473,6 +473,7 @@ export const DashboardPage: React.FC = () => {
           left={toMark.length}
           clock={clock}
           busyRef={savingRef}
+          hasPlace
           fallbackRef={todoHeading}
           onMarked={wasMarked}
           onClose={panel.close}

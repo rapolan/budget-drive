@@ -26,10 +26,10 @@ import { addTenantDays, resolveTenantTimezone, tenantLocalDateSql, tenantToday, 
 import { countsAsDrivingSql } from '../utils/drivingLessons';
 import { isUpcomingSql } from '../utils/upcomingLessons';
 import { dateOnly } from '../utils/instructorStudentView';
-import { contactedLately, LessonFacts, NextCall, nextCallOf, NextStepFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
+import { contactedLately, LessonFacts, NextCall, markFirst, nextCallOf, NextStepFacts, NextStepResult, nextStepFor, NO_LESSONS } from '../utils/studentNextStep';
 import { poolQueryable } from './balanceService';
 import { studentLifecycleFor, studentLifecycleSql } from './closeOutRecords';
-import { getStudentsWithActiveNoShowAlert } from './dashboardService';
+import { getStudentsWithActiveNoShowAlert, loadLessonsToMark } from './dashboardService';
 import { loadDeleteBlockers } from './studentDeleteRule';
 import { calculateAge } from './studentProgressService';
 import { getStudentsOnList, type InstructorStanding } from './instructorStudents';
@@ -39,7 +39,7 @@ import { getTenantSettings } from './tenantService';
 const logger = createLogger('StudentOverviewService');
 
 export const OVERVIEW_STATUSES = ['active', 'dropped', 'completed', 'archived'] as const;
-export const OVERVIEW_STEPS = ['finish', 'book', 'pay', 'call'] as const;
+export const OVERVIEW_STEPS = ['mark', 'finish', 'book', 'pay', 'call'] as const;
 export const OVERVIEW_PROGRAMS = ['btw', 'de'] as const;
 export const OVERVIEW_SORTS = ['next_step', 'name', 'newest', 'oldest', 'last_lesson', 'progress'] as const;
 /** The lists other pages link to. */
@@ -47,7 +47,7 @@ export const OVERVIEW_ONLY = ['no_show', 'turning_18', 'needs_guardian'] as cons
 export const OVERVIEW_GROUPS = ['finish', 'next', 'track', 'quiet'] as const;
 
 export interface OverviewFilters {
-  /** Left out: active, or with `only` every student that list is about. */
+  /** Left out: active, or with `only` or step `mark` every student that list is about. */
   status?: StudentLifecycleStatus;
   step?: (typeof OVERVIEW_STEPS)[number];
   program?: (typeof OVERVIEW_PROGRAMS)[number];
@@ -62,12 +62,14 @@ export interface StudentOverview {
   rows: { student: Student; step: StudentStepFields }[];
   total: number;
   counts: StudentOverviewCounts;
+  /** When a lesson of today ends next and this answer is no longer right (HH:MM:SS). Not for an instructor. */
+  lessonEndsAt?: string | null;
   /** For an instructor, how each of their students stands with them (§28). */
   standings: ReadonlyMap<string, InstructorStanding>;
 }
 
 /** The step, and the day they were contacted while the 7 days run (§108). */
-type StepNow = NextStepResult & { contactedOn: string | null };
+type StepNow = Omit<NextStepResult, 'group'> & { group: StudentGroup | null; contactedOn: string | null };
 
 /** What the sorts need, also for a student not fully loaded yet. */
 interface Entry {
@@ -89,7 +91,8 @@ const PROGRAM_TYPES = { btw: 'driver_training', de: 'driver_education' } as cons
 const onlyStudent = (column: string, studentId: string | undefined, params: unknown[]): string =>
   studentId ? `AND ${column} = $${params.push(studentId)}` : '';
 
-async function loadLessonFacts(tenantId: string, today: string, studentId?: string): Promise<Map<string, LessonFacts>> {
+/** What SQL can sum up. `toMark` comes from the one rule in dashboardService. */
+async function loadLessonFacts(tenantId: string, today: string, studentId?: string): Promise<Map<string, Omit<LessonFacts, 'toMark'>>> {
   const params: unknown[] = [tenantId, today];
   const { rows } = await query(
     `SELECT e.student_id,
@@ -118,7 +121,7 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
         : r.last_cancelled
           ? { date: r.last_cancelled, status: 'cancelled' }
           : null;
-      const facts: LessonFacts = {
+      const facts: Omit<LessonFacts, 'toMark'> = {
         total: r.total,
         scheduled: r.scheduled,
         upcoming: r.upcoming,
@@ -134,8 +137,9 @@ async function loadLessonFacts(tenantId: string, today: string, studentId?: stri
   );
 }
 
-async function loadNextLessons(tenantId: string, today: string, studentId?: string) {
-  const params: unknown[] = [tenantId, today];
+/** `over`: the lessons to mark. One of today that is over is no next lesson any more. */
+async function loadNextLessons(tenantId: string, today: string, over: string[], studentId?: string) {
+  const params: unknown[] = [tenantId, today, over];
   const { rows } = await query(
     `SELECT DISTINCT ON (e.student_id)
             e.student_id, l.id, l.date::text AS date, l.start_time, l.end_time, l.instructor_id,
@@ -143,7 +147,7 @@ async function loadNextLessons(tenantId: string, today: string, studentId?: stri
      FROM lessons l
      JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
      LEFT JOIN instructors i ON i.id = l.instructor_id AND i.tenant_id = l.tenant_id
-     WHERE l.tenant_id = $1 AND ${isUpcomingSql('l', 2)} ${onlyStudent('e.student_id', studentId, params)}
+     WHERE l.tenant_id = $1 AND ${isUpcomingSql('l', 2)} AND l.id <> ALL($3::uuid[]) ${onlyStudent('e.student_id', studentId, params)}
      ORDER BY e.student_id, l.date, l.start_time, l.id`,
     params
   );
@@ -254,22 +258,26 @@ const byDay = (a: string | null | undefined, b: string | null | undefined) =>
 
 const STEP_ORDER = ['book', 'pay', 'add', 'finish'];
 
+/** The steps that need attention, the oldest first within each. */
+const ATTENTION_ORDER = ['mark', 'call', 'pay'];
+const ON_TRACK = 7;
+
 /** Where a student stands in the default order; lower comes first. */
 function rank({ step }: Entry): number {
-  if (!step) return 8;
+  if (!step) return 9;
   if (step.group === 'finish') return -1;
-  if (step.group === 'quiet') return 7;
-  if (!step.nextStep) return 6;
-  if (step.attention) return step.nextStep === 'call' ? 0 : 1;
-  return 2 + STEP_ORDER.indexOf(step.nextStep);
+  if (step.group === 'quiet') return 8;
+  if (!step.nextStep) return ON_TRACK;
+  if (step.attention) return ATTENTION_ORDER.indexOf(step.nextStep);
+  return ATTENTION_ORDER.length + STEP_ORDER.indexOf(step.nextStep);
 }
 
 const SORTS: Record<OverviewFilters['sort'], (a: Entry, b: Entry) => number> = {
   next_step: (a, b) => {
     const at = rank(a);
     if (at !== rank(b)) return at - rank(b);
-    if (at === 0 || at === 1) return byDay(a.step!.since, b.step!.since) || byName(a, b);
-    if (at === 6) {
+    if (at >= 0 && at < ATTENTION_ORDER.length) return byDay(a.step!.since, b.step!.since) || byName(a, b);
+    if (at === ON_TRACK) {
       const start = (e: Entry) => e.nextLesson && `${e.nextLesson.date} ${e.nextLesson.startTime}`;
       return byDay(start(a), start(b)) || byName(a, b);
     }
@@ -289,11 +297,14 @@ const SORTS: Record<OverviewFilters['sort'], (a: Entry, b: Entry) => number> = {
  * `mayDelete`: an owner or admin asks, and only they hear who can be deleted.
  * `mayFinish`: the office asks. For anyone else a student ready to finish is one
  * of "Next step", as they always were: no group, no count and no filter of it.
+ * `mayMark`: the office asks. A viewer reads that a lesson waits to be marked, but
+ * gets no count and no filter of it; an instructor hears nothing of it here (§108).
  */
 interface OverviewViewer {
   instructor?: { instructorId: string | undefined };
   mayDelete?: boolean;
   mayFinish?: boolean;
+  mayMark?: boolean;
 }
 
 /** `canDelete` of these students (§126), or nothing for who may not delete. */
@@ -310,9 +321,20 @@ async function loadStepFacts(tenantId: string, { instructor, mayFinish }: Overvi
   const today = tenantToday(timezone);
   const todayStart = zonedWallClockToUtc(today, '00:00', timezone);
 
+  const { waiting, nextEnd } = instructor ? { waiting: [], nextEnd: null } : await loadLessonsToMark(tenantId, timezone, { studentId });
+  const toMarkOf = new Map<string, StudentNextLesson[]>();
+  for (const { lesson } of waiting) {
+    const { id, date, startTime, endTime, instructorName } = lesson;
+    toMarkOf.set(lesson.studentId, [...(toMarkOf.get(lesson.studentId) ?? []), { id, date, startTime, endTime, instructorName }]);
+  }
+  const toMarkFacts = (id: string): LessonFacts['toMark'] => {
+    const lessons = toMarkOf.get(id);
+    return lessons ? { count: lessons.length, date: lessons[0].date, startTime: lessons[0].startTime } : null;
+  };
+
   const [lessonFacts, nextLessons, feeDays, alerts] = await Promise.all([
     loadLessonFacts(tenantId, today, studentId),
-    loadNextLessons(tenantId, today, studentId),
+    loadNextLessons(tenantId, today, waiting.map(({ lesson }) => lesson.id), studentId),
     loadFeeDays(tenantId, timezone, studentId),
     instructor ? Promise.resolve([]) : getStudentsWithActiveNoShowAlert(tenantId, studentId),
   ]);
@@ -349,15 +371,25 @@ async function loadStepFacts(tenantId: string, { instructor, mayFinish }: Overvi
             allDaysAttended: de.deDeliveryMode === 'classroom' && de.classroomAttendance?.isComplete === true,
           }
         : null,
-      lessons: lessonFacts.get(student.id) ?? NO_LESSONS,
+      lessons: { ...(lessonFacts.get(student.id) ?? NO_LESSONS), toMark: toMarkFacts(student.id) },
       owed: instructor ? 0 : (student.balance?.owed ?? 0),
       fee,
       noShowFollowUp: alertOf.get(student.id)?.date ?? null,
     };
   };
+  /**
+   * Dropping, completing and archiving leave a lesson that is over as it is, and
+   * Home goes on asking for it. So it is a step for such a student too, the only one.
+   */
+  const closedStepOf = (id: string): StepNow | undefined => {
+    const toMark = toMarkFacts(id);
+    return toMark
+      ? { ...markFirst(toMark), group: null, fits: { mark: true, call: false, pay: false, book: false, finish: false }, callFor: null, contactedOn: null }
+      : undefined;
+  };
   const stepOf = (student: Student): StepNow | undefined => {
     const now = factsOf(student);
-    if (!now) return undefined;
+    if (!now) return closedStepOf(student.id);
     const step = nextStepFor(now);
     const group = step.group === 'finish' && !mayFinish ? 'next' : step.group;
     return { ...step, group, contactedOn: contactedLately(now) ? tenantToday(timezone, new Date(now.lastContactedAt!)) : null };
@@ -379,12 +411,13 @@ async function loadStepFacts(tenantId: string, { instructor, mayFinish }: Overvi
     return next && (!instructor || next.instructorId === instructor.instructorId) ? next.lesson : null;
   };
 
-  /** The step fields of a row. Only an active student has a step. */
+  /** The step fields of a row. Only an active student has one, but for a lesson to mark. */
   const fieldsOf = (id: string, step: StepNow | undefined): StudentStepFields => ({
     nextStep: step?.nextStep ?? null,
     attention: step?.attention ?? false,
     reason: step?.reason ?? null,
     nextLesson: nextLessonOf(id),
+    ...(!instructor && { lessonsToMark: toMarkOf.get(id) ?? [] }),
     group: step?.group ?? null,
     scheduledLessons: lessonFacts.get(id)?.scheduled ?? 0,
     scheduledDrivingLessons: lessonFacts.get(id)?.drivingScheduled ?? 0,
@@ -393,7 +426,8 @@ async function loadStepFacts(tenantId: string, { instructor, mayFinish }: Overvi
     ...(!instructor && { contactedOn: step?.contactedOn ?? null }),
   });
 
-  return { timezone, certificates: settings?.enableCertificates === true, lessonFacts, alertOf, stepOf, nextCall, nextLessonOf, fieldsOf };
+  const certificates = settings?.enableCertificates === true;
+  return { timezone, certificates, lessonFacts, alertOf, toMarkOf, lessonEndsAt: nextEnd, stepOf, closedStepOf, nextCall, nextLessonOf, fieldsOf };
 }
 
 /** An instructor's Students (§28), or the school's. The standings only for an instructor. */
@@ -503,7 +537,7 @@ export async function whenToCall(tenantId: string, studentId: string): Promise<{
   const student = (await getStudentsForOverview(tenantId, { ids: [studentId] })).find((s) => s.id === studentId);
   if (!student) return null;
   const { stepOf, nextCall } = await loadStepFacts(tenantId, {}, studentId);
-  const onList = stepOf(student)?.nextStep === 'call';
+  const onList = stepOf(student)?.fits.call === true;
   return { onList, back: onList ? null : nextCall(student) };
 }
 
@@ -514,7 +548,7 @@ export async function getStudentOverview(
 ): Promise<StudentOverview> {
   const startedAt = Date.now();
   const { program, only, step: stepFilter, group, sort, page, limit } = filters;
-  const status = filters.status ?? (only ? undefined : 'active');
+  const status = filters.status ?? (only || stepFilter === 'mark' ? undefined : 'active');
   const { instructor } = viewer;
 
   // The active students are always read whole: the counts need every one.
@@ -524,7 +558,7 @@ export async function getStudentOverview(
     loadStepFacts(tenantId, viewer),
     instructor ? Promise.resolve(null) : countLifecycles(tenantId, program),
   ]);
-  const { timezone, lessonFacts, alertOf, stepOf, nextLessonOf, fieldsOf } = facts;
+  const { timezone, lessonFacts, alertOf, toMarkOf, lessonEndsAt, stepOf, closedStepOf, nextLessonOf, fieldsOf } = facts;
 
   const entryOf = (student: Student): Entry => ({
     id: student.id,
@@ -542,10 +576,20 @@ export async function getStudentOverview(
   const inProgram = ({ student }: Entry) =>
     !program || (program === 'btw' ? !!student?.activeEnrollment : !!student?.deEnrollment);
   const loaded = students.map(entryOf).filter(inProgram);
-  const active = loaded.filter((e) => e.step);
+  const active = loaded.filter((e) => e.student!.lifecycleStatus === 'active');
+
+  // To mark: whoever has such a lesson, as on Home, and not only the active students.
+  const toMark = active.filter((e) => e.step!.fits.mark);
+  if (viewer.mayMark) {
+    const known = new Set(toMark.map((e) => e.id));
+    const closed = await getStudentsForOverview(tenantId, { ids: [...toMarkOf.keys()].filter((id) => !known.has(id)) });
+    toMark.push(...closed.map(entryOf).filter((e) => e.student!.lifecycleStatus !== 'active' && inProgram(e)));
+  }
 
   let entries: Entry[];
-  if (only === 'no_show') {
+  if (stepFilter === 'mark' && !only) {
+    entries = toMark;
+  } else if (only === 'no_show') {
     const activeById = new Map(active.map((e) => [e.id, e]));
     const others = await getStudentsForOverview(tenantId, {
       ids: instructor ? [] : [...alertOf.keys()].filter((id) => !activeById.has(id)),
@@ -554,7 +598,7 @@ export async function getStudentOverview(
   } else if (status === undefined || status === 'active' || instructor) {
     entries = status === 'active' ? active : loaded;
   } else {
-    entries = await loadLightEntries(tenantId, status, program);
+    entries = (await loadLightEntries(tenantId, status, program)).map((e) => ({ ...e, step: closedStepOf(e.id) }));
     if (sort === 'progress') {
       const whole = await getStudentsForOverview(tenantId, { ids: entries.map((e) => e.id) });
       entries = whole.map(entryOf);
@@ -566,7 +610,7 @@ export async function getStudentOverview(
   if (stepFilter) entries = entries.filter((e) => e.step?.fits[stepFilter]);
 
   const groups: Record<StudentGroup, number> = { finish: 0, next: 0, track: 0, quiet: 0 };
-  for (const e of entries) if (e.step) groups[e.step.group]++;
+  for (const e of entries) if (e.step?.group) groups[e.step.group]++;
   if (group) entries = entries.filter((e) => e.step?.group === group);
 
   const compare = SORTS[sort];
@@ -596,12 +640,14 @@ export async function getStudentOverview(
     }),
     total,
     standings,
+    ...(!instructor && { lessonEndsAt }),
     counts: {
       lifecycle,
       toBook: active.filter((e) => e.step!.fits.book).length,
       toPay: instructor ? null : active.filter((e) => e.step!.fits.pay).length,
       followUp: active.filter((e) => e.step!.fits.call).length,
       toFinish: viewer.mayFinish ? active.filter((e) => e.step!.fits.finish).length : null,
+      toMark: viewer.mayMark ? toMark.length : null,
       groups,
     },
   };

@@ -16,6 +16,7 @@ import {
 } from '../utils/tenantTime';
 import { isUpcomingSql } from '../utils/upcomingLessons';
 import { studentLifecycleSql } from './closeOutRecords';
+import { loadLessonsToMark } from './dashboardService';
 import { getTenantSettings } from './tenantService';
 
 const timezoneOf = async (tenantId: string) => resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
@@ -34,6 +35,8 @@ export async function getStudentNumbers(tenantId: string): Promise<StudentNumber
   const now = new Date();
   const { thisMonth, lastMonth } = tenantMonthSoFar(timezone, now);
   const months = [thisMonth.start, thisMonth.end, lastMonth.start, lastMonth.end];
+  // One of today that is over is no lesson still to come, as on the cards (§108).
+  const { waiting } = await loadLessonsToMark(tenantId, timezone);
 
   const [added, booked, finished] = await Promise.all([
     query(
@@ -49,8 +52,8 @@ export async function getStudentNumbers(tenantId: string): Promise<StudentNumber
          AND s.id IN (SELECT e.student_id
                       FROM lessons l
                       JOIN enrollments e ON e.id = l.enrollment_id AND e.tenant_id = l.tenant_id
-                      WHERE l.tenant_id = $1 AND ${isUpcomingSql('l', 2)})`,
-      [tenantId, tenantToday(timezone, now)]
+                      WHERE l.tenant_id = $1 AND ${isUpcomingSql('l', 2)} AND l.id <> ALL($3::uuid[]))`,
+      [tenantId, tenantToday(timezone, now), waiting.map(({ lesson }) => lesson.id)]
     ),
     // One row per student, so two programs are one student. Who left a program
     // and has no active one is dropped (studentLifecycleSql), also once archived.

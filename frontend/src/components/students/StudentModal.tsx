@@ -413,8 +413,8 @@ export const StudentModal: React.FC<StudentModalProps> = ({ student, onClose, on
     const now = fees
       ? { ...student, hasOutstandingFee: fees.length > 0, outstandingFeeAmount: fees.reduce((sum, f) => sum + Number(f.amount), 0) }
       : student;
-    return getNeedsAttentionReasons(now, lessonsData?.data || [], attentionNow, noShowStudentIds);
-  }, [isEditing, student, feeFlagsData, lessonsData, attentionNow, noShowStudentIds]);
+    return getNeedsAttentionReasons(now, lessonsData?.data || [], attentionNow, noShowStudentIds, tenantNow?.currentTime ?? '00:00');
+  }, [isEditing, student, feeFlagsData, lessonsData, attentionNow, noShowStudentIds, tenantNow?.currentTime]);
 
   // --- Program toggle (create mode only) - sets up the student's FIRST
   // enrollment in the same step as creation. Behind-the-Wheel (default)

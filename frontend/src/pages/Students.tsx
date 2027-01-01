@@ -31,6 +31,7 @@ import { useSessionState } from '@/hooks/useSessionState';
 import { useSideStudent, type KeptOpen } from '@/hooks/useSideStudent';
 import { useStudentForms } from '@/components/students/overview/useStudentForms';
 import { useStudentOverview } from '@/hooks/useStudentOverview';
+import { useWhenLessonEnds } from '@/hooks/useWhenLessonEnds';
 import { SEARCH_FIELD } from '@/utils/searchField';
 import { cardView, READY, studentName, type Viewer } from '@/utils/studentCards';
 
@@ -71,6 +72,9 @@ const Section: React.FC<{ name: string; count: number | undefined; children: Rea
     {children}
   </section>
 );
+
+/** Not there at 0, and never for a viewer. */
+const ONLY_WITH_SOMEBODY = ['mark', 'finish'];
 
 /** What is there again on the way back from a student: in memory only. */
 interface Kept extends KeptOpen {
@@ -145,6 +149,7 @@ const StudentList: React.FC = () => {
   const sections = inSections(filters);
   const quiet = useStudentOverview({ ...queryOf(filters), group: 'quiet' }, today, tab !== 'guardians' && sections && view !== 'list' && quietOpen);
   const counts = list.last?.counts;
+  useWhenLessonEnds(tab !== 'guardians' ? list.last?.lessonEndsAt : null, () => void queryClient.invalidateQueries({ queryKey: ['students'] }));
   const groups = list.rows ? counts?.groups : undefined;
 
   /** The student as the lists have them now. */
@@ -418,6 +423,7 @@ const StudentList: React.FC = () => {
       {name}{count != null && ` ${count.toLocaleString('en-US')}`}
     </Button>
   );
+  const countOf = { mark: counts?.toMark, finish: counts?.toFinish, book: counts?.toBook, pay: counts?.toPay, call: counts?.followUp };
   const toGuardians = <Button variant="secondary" className={PILL} onClick={() => setTab('guardians')}>Guardians</Button>;
 
   const filterButton = !guardians && !searching && (
@@ -462,8 +468,8 @@ const StudentList: React.FC = () => {
           )}
           <div role="group" aria-label="Show" className={side ? 'flex flex-wrap gap-2' : 'flex items-center gap-2 lg:flex-wrap lg:gap-2.5'}>
             {chip('Active', counts?.lifecycle.active, '')}
-            {STEPS.filter((s) => (s.step !== 'pay' || viewer.canSeeMoney) && (s.step !== 'finish' || (canWrite && (Boolean(counts?.toFinish) || isChosen('finish'))))).map(({ step: of, name }) =>
-              chip(name, { finish: counts?.toFinish, book: counts?.toBook, pay: counts?.toPay, call: counts?.followUp }[of], of)
+            {STEPS.filter((s) => (s.step !== 'pay' || viewer.canSeeMoney) && (!ONLY_WITH_SOMEBODY.includes(s.step) || (canWrite && (Boolean(countOf[s.step]) || isChosen(s.step))))).map(({ step: of, name }) =>
+              chip(name, countOf[of], of)
             )}
           </div>
           {!wide && toGuardians}

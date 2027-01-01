@@ -206,7 +206,7 @@ for (const zone of [
         const today = '2026-12-01';
         pinBrowserClock(today);
         const now = parseLocalDate(today);
-        expect(studentNeedsFollowup(permitStudent, [], now, enrollment(today))).toBe(false);
+        expect(studentNeedsFollowup(permitStudent, [], now, enrollment(today), '00:00')).toBe(false);
         expect(getFollowupReason(permitStudent, [], now, enrollment(today))).not.toBe('Permit expired - urgent');
       });
 
@@ -214,7 +214,7 @@ for (const zone of [
         const today = '2026-12-02';
         pinBrowserClock(today);
         const now = parseLocalDate(today);
-        expect(studentNeedsFollowup(permitStudent, [], now, enrollment(today))).toBe(true);
+        expect(studentNeedsFollowup(permitStudent, [], now, enrollment(today), '00:00')).toBe(true);
         expect(getFollowupReason(permitStudent, [], now, enrollment(today))).toBe('Permit expired - urgent');
       });
     });
@@ -235,27 +235,27 @@ for (const zone of [
       });
 
       it('cancelled lesson 14 days ago is still flagged; 15 days ago is not (14-day window)', () => {
-        expect(studentNeedsFollowup(student(), [lesson(ago(14), 'cancelled')], now, ENROLLED_LONG_AGO)).toBe(true);
+        expect(studentNeedsFollowup(student(), [lesson(ago(14), 'cancelled')], now, ENROLLED_LONG_AGO, '00:00')).toBe(true);
         expect(getFollowupReason(student(), [lesson(ago(14), 'cancelled')], now, ENROLLED_LONG_AGO)).toBe('Cancelled lesson 14 days ago');
-        expect(studentNeedsFollowup(student(), [lesson(ago(15), 'cancelled')], now, ENROLLED_LONG_AGO)).toBe(false);
+        expect(studentNeedsFollowup(student(), [lesson(ago(15), 'cancelled')], now, ENROLLED_LONG_AGO, '00:00')).toBe(false);
       });
 
       it('last completed lesson 13 days ago is not flagged; 14 days ago is (gap alert starts on day 14)', () => {
-        expect(studentNeedsFollowup(student(), [lesson(ago(13), 'completed')], now, ENROLLED_LONG_AGO)).toBe(false);
-        expect(studentNeedsFollowup(student(), [lesson(ago(14), 'completed')], now, ENROLLED_LONG_AGO)).toBe(true);
+        expect(studentNeedsFollowup(student(), [lesson(ago(13), 'completed')], now, ENROLLED_LONG_AGO, '00:00')).toBe(false);
+        expect(studentNeedsFollowup(student(), [lesson(ago(14), 'completed')], now, ENROLLED_LONG_AGO, '00:00')).toBe(true);
         expect(getFollowupReason(student(), [lesson(ago(14), 'completed')], now, ENROLLED_LONG_AGO)).toBe('14 days since last lesson');
       });
 
       it('60 days since the last lesson is still "Needs Attention"; 61 days is "Inactive"', () => {
-        const at60 = computeStudentStatus(student(), [lesson(ago(60), 'completed')], now, ENROLLED_LONG_AGO);
+        const at60 = computeStudentStatus(student(), [lesson(ago(60), 'completed')], now, ENROLLED_LONG_AGO, '00:00');
         expect(at60.status).toBe('needs_attention');
-        const at61 = computeStudentStatus(student(), [lesson(ago(61), 'completed')], now, ENROLLED_LONG_AGO);
+        const at61 = computeStudentStatus(student(), [lesson(ago(61), 'completed')], now, ENROLLED_LONG_AGO, '00:00');
         expect(at61).toMatchObject({ status: 'inactive', reason: 'No activity for 61 days' });
       });
 
       it('enrolled 7 days ago with no lessons is not flagged yet; 8 days ago is', () => {
-        expect(studentNeedsFollowup(student(), [], now, enrollment(ago(7)))).toBe(false);
-        expect(studentNeedsFollowup(student(), [], now, enrollment(ago(8)))).toBe(true);
+        expect(studentNeedsFollowup(student(), [], now, enrollment(ago(7)), '00:00')).toBe(false);
+        expect(studentNeedsFollowup(student(), [], now, enrollment(ago(8)), '00:00')).toBe(true);
         expect(getFollowupReason(student(), [], now, enrollment(ago(8)))).toBe('Enrolled 8 days ago, no lessons booked');
       });
     });

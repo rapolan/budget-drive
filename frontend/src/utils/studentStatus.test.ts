@@ -75,7 +75,7 @@ function lesson(overrides: Partial<Lesson>): Lesson {
 describe('studentNeedsFollowup - cancelled/no-show clause clears once a replacement lesson is booked', () => {
   it('flags a student with a cancelled lesson 3 days ago and no upcoming lesson', () => {
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'cancelled' })];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(true);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(true);
   });
 
   it('does NOT flag a student with a cancelled lesson 3 days ago once a future lesson is booked', () => {
@@ -83,12 +83,12 @@ describe('studentNeedsFollowup - cancelled/no-show clause clears once a replacem
       lesson({ id: 'l1', date: daysAgo(3), status: 'cancelled' }),
       lesson({ id: 'l2', date: daysFromNow(5), status: 'scheduled' }),
     ];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(false);
   });
 
   it('flags a student with a no-show lesson 3 days ago and no upcoming lesson', () => {
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'no_show' })];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(true);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(true);
   });
 
   it('does NOT flag a student with a no-show lesson 3 days ago once a future lesson is booked', () => {
@@ -96,7 +96,7 @@ describe('studentNeedsFollowup - cancelled/no-show clause clears once a replacem
       lesson({ id: 'l1', date: daysAgo(3), status: 'no_show' }),
       lesson({ id: 'l2', date: daysFromNow(5), status: 'scheduled' }),
     ];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(false);
   });
 
   it('still flags a student whose cancellation is within 14 days even with an unrelated past completed lesson', () => {
@@ -104,60 +104,60 @@ describe('studentNeedsFollowup - cancelled/no-show clause clears once a replacem
       lesson({ id: 'l1', date: daysAgo(20), status: 'completed' }),
       lesson({ id: 'l2', date: daysAgo(10), status: 'cancelled' }),
     ];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(true);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(true);
   });
 
   it('does not flag once the cancellation is older than 14 days (falls through to the gap-check clause instead)', () => {
     const lessons = [lesson({ id: 'l1', date: daysAgo(20), status: 'cancelled' })];
     // No completed lesson exists, so the 14-60 day gap clause has nothing
     // to compare against either - overall result is "not flagged" via this path.
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(false);
   });
 });
 
 describe('studentNeedsFollowup - other branches (baseline coverage)', () => {
   it('never flags a student with no active enrollment', () => {
     const lessons = [lesson({ date: daysAgo(3), status: 'cancelled' })];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, null)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, null, '00:00')).toBe(false);
   });
 
   it('never flags a completed enrollment regardless of lesson history', () => {
     const completedEnrollment = { ...BASE_ENROLLMENT, completed: true };
     const lessons = [lesson({ date: daysAgo(3), status: 'cancelled' })];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, completedEnrollment)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, completedEnrollment, '00:00')).toBe(false);
   });
 
   it('never flags a withdrawn, inactive, or suspended enrollment regardless of lesson history', () => {
     const lessons = [lesson({ date: daysAgo(3), status: 'cancelled' })];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, { ...BASE_ENROLLMENT, status: 'withdrawn' })).toBe(false);
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, { ...BASE_ENROLLMENT, status: 'inactive' })).toBe(false);
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, { ...BASE_ENROLLMENT, status: 'suspended' })).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, { ...BASE_ENROLLMENT, status: 'withdrawn' }, '00:00')).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, { ...BASE_ENROLLMENT, status: 'inactive' }, '00:00')).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, { ...BASE_ENROLLMENT, status: 'suspended' }, '00:00')).toBe(false);
   });
 
   it('flags a student whose learner permit has expired, unconditionally', () => {
     const expiredStudent = { ...BASE_STUDENT, learnerPermitExpiration: daysAgo(1) };
-    expect(studentNeedsFollowup(expiredStudent, [], NOW, BASE_ENROLLMENT)).toBe(true);
+    expect(studentNeedsFollowup(expiredStudent, [], NOW, BASE_ENROLLMENT, '00:00')).toBe(true);
   });
 
   it('does not flag a student contacted within the last 7 days, even with a recent cancellation', () => {
     const contactedStudent = { ...BASE_STUDENT, lastContactedAt: daysAgo(2) };
     const lessons = [lesson({ date: daysAgo(3), status: 'cancelled' })];
-    expect(studentNeedsFollowup(contactedStudent, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(studentNeedsFollowup(contactedStudent, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(false);
   });
 
   it('flags a new student with zero lessons enrolled more than 7 days ago', () => {
     const newEnrollment = { ...BASE_ENROLLMENT, enrollmentDate: daysAgo(10) };
-    expect(studentNeedsFollowup(BASE_STUDENT, [], NOW, newEnrollment)).toBe(true);
+    expect(studentNeedsFollowup(BASE_STUDENT, [], NOW, newEnrollment, '00:00')).toBe(true);
   });
 
   it('does not flag a new student with zero lessons enrolled within the last 7 days', () => {
     const newEnrollment = { ...BASE_ENROLLMENT, enrollmentDate: daysAgo(2) };
-    expect(studentNeedsFollowup(BASE_STUDENT, [], NOW, newEnrollment)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, [], NOW, newEnrollment, '00:00')).toBe(false);
   });
 
   it('flags a student with a 14-60 day gap since their last completed lesson and no upcoming lesson', () => {
     const lessons = [lesson({ date: daysAgo(30), status: 'completed' })];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(true);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(true);
   });
 
   it('does not flag a student with a 14-60 day gap if a future lesson is already booked', () => {
@@ -165,7 +165,7 @@ describe('studentNeedsFollowup - other branches (baseline coverage)', () => {
       lesson({ id: 'l1', date: daysAgo(30), status: 'completed' }),
       lesson({ id: 'l2', date: daysFromNow(5), status: 'scheduled' }),
     ];
-    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(studentNeedsFollowup(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(false);
   });
 });
 
@@ -190,25 +190,25 @@ describe('computeStudentStatus - end-to-end regression guard for the fix', () =>
       lesson({ id: 'l1', date: daysAgo(3), status: 'cancelled' }),
       lesson({ id: 'l2', date: daysFromNow(5), status: 'scheduled' }),
     ];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00');
     expect(info.status).not.toBe('needs_attention');
   });
 
   it('a student with a recent cancellation and no replacement is still "needs_attention"', () => {
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'cancelled' })];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00');
     expect(info.status).toBe('needs_attention');
   });
 
   it('a student with no active enrollment (prior one completed, no new one started) resolves to inactive, not a crash', () => {
-    const info = computeStudentStatus(BASE_STUDENT, [], NOW, null);
+    const info = computeStudentStatus(BASE_STUDENT, [], NOW, null, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('No Active Enrollment');
   });
 
   it('a student whose active enrollment is completed resolves to "completed", surfacing the completion reason', () => {
     const completedEnrollment = { ...BASE_ENROLLMENT, completed: true, completionReason: 'Passed road test' };
-    const info = computeStudentStatus(BASE_STUDENT, [], NOW, completedEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, [], NOW, completedEnrollment, '00:00');
     expect(info.status).toBe('completed');
     expect(info.reason).toBe('Passed road test');
   });
@@ -222,7 +222,7 @@ describe('computeStudentStatus - end-to-end regression guard for the fix', () =>
   // mapping itself, independent of the data layer.
   it('a student whose enrollment is withdrawn resolves to "Dropped", surfacing the withdrawal reason', () => {
     const withdrawnEnrollment = { ...BASE_ENROLLMENT, status: 'withdrawn' as const, withdrawnReason: 'Moved out of state' };
-    const info = computeStudentStatus(BASE_STUDENT, [], NOW, withdrawnEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, [], NOW, withdrawnEnrollment, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Dropped');
     expect(info.reason).toBe('Moved out of state');
@@ -230,7 +230,7 @@ describe('computeStudentStatus - end-to-end regression guard for the fix', () =>
 
   it('a student whose enrollment is withdrawn with no recorded reason falls back to a generic "Student withdrew" reason', () => {
     const withdrawnEnrollment = { ...BASE_ENROLLMENT, status: 'withdrawn' as const, withdrawnReason: null };
-    const info = computeStudentStatus(BASE_STUDENT, [], NOW, withdrawnEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, [], NOW, withdrawnEnrollment, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Dropped');
     expect(info.reason).toBe('Student withdrew');
@@ -238,14 +238,14 @@ describe('computeStudentStatus - end-to-end regression guard for the fix', () =>
 
   it('a student whose enrollment is suspended resolves to "Suspended"', () => {
     const suspendedEnrollment = { ...BASE_ENROLLMENT, status: 'suspended' as const };
-    const info = computeStudentStatus(BASE_STUDENT, [], NOW, suspendedEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, [], NOW, suspendedEnrollment, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Suspended');
   });
 
   it('a student whose enrollment is inactive resolves to a neutral "Inactive" - not the withdrawal language', () => {
     const inactiveEnrollment = { ...BASE_ENROLLMENT, status: 'inactive' as const };
-    const info = computeStudentStatus(BASE_STUDENT, [], NOW, inactiveEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, [], NOW, inactiveEnrollment, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Inactive');
     expect(info.reason).not.toMatch(/withdrew/i);
@@ -259,7 +259,7 @@ describe('computeStudentStatus - status column colors/sizing/flags', () => {
       lesson({ status: 'scheduled', date: daysFromNow(3) }),
       lesson({ status: 'cancelled', date: daysFromNow(2) }),
     ];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00');
     expect(info.status).toBe('scheduled');
     expect(info.displayStatus).toBe('Scheduled (2)');
     expect(info.upcomingLessonCount).toBe(2);
@@ -270,7 +270,7 @@ describe('computeStudentStatus - status column colors/sizing/flags', () => {
     // needs_attention gap window, with no upcoming lesson - the plain
     // "ready to book, needs scheduling" state, not an urgent flag.
     const lessons = [lesson({ status: 'completed', date: daysAgo(3) })];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00');
     expect(info.status).toBe('ready_to_book');
     expect(info.displayStatus).toBe('Ready to Book');
     expect(info.actionRequired).toBeUndefined();
@@ -289,7 +289,7 @@ describe('computeStudentStatus - terminal states always win over the 60+-day-ina
   it('a completed enrollment whose last lesson was 60+ days ago still shows "Completed", not "Inactive"', () => {
     const completedEnrollment = { ...BASE_ENROLLMENT, completed: true, completionReason: 'Finished all lessons' };
     const lessons = [lesson({ status: 'completed', date: daysAgo(70) })];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, completedEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, completedEnrollment, '00:00');
     expect(info.status).toBe('completed');
     expect(info.displayStatus).toBe('Completed');
   });
@@ -297,7 +297,7 @@ describe('computeStudentStatus - terminal states always win over the 60+-day-ina
   it('a withdrawn enrollment quiet for 60+ days still shows "Dropped", not "Inactive"', () => {
     const withdrawnEnrollment = { ...BASE_ENROLLMENT, status: 'withdrawn' as const, withdrawnReason: 'Moved out of state' };
     const lessons = [lesson({ status: 'completed', date: daysAgo(70) })];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, withdrawnEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, withdrawnEnrollment, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Dropped');
   });
@@ -305,14 +305,14 @@ describe('computeStudentStatus - terminal states always win over the 60+-day-ina
   it('a suspended enrollment quiet for 60+ days still shows "Suspended", not the generic "Inactive"', () => {
     const suspendedEnrollment = { ...BASE_ENROLLMENT, status: 'suspended' as const };
     const lessons = [lesson({ status: 'completed', date: daysAgo(70) })];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, suspendedEnrollment);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, suspendedEnrollment, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Suspended');
   });
 
   it('an ACTIVE, not-completed enrollment quiet for 60+ days still correctly raises "Inactive" - the check is scoped, not removed', () => {
     const lessons = [lesson({ status: 'completed', date: daysAgo(70) })];
-    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT);
+    const info = computeStudentStatus(BASE_STUDENT, lessons, NOW, BASE_ENROLLMENT, '00:00');
     expect(info.status).toBe('inactive');
     expect(info.displayStatus).toBe('Inactive');
     expect(info.reason).toMatch(/no activity for 70 days/i);
@@ -334,31 +334,31 @@ describe('getNeedsAttentionReasons', () => {
 
   it('returns no reasons for an ordinary active student with nothing flagged', () => {
     const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
-    expect(getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS)).toEqual([]);
+    expect(getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS, '00:00')).toEqual([]);
   });
 
   it('returns exactly one reason ("Follow up") for a student flagged only by studentNeedsFollowup', () => {
     const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'cancelled' })];
-    const reasons = getNeedsAttentionReasons(student, lessons, NOW, NO_SHOW_IDS);
+    const reasons = getNeedsAttentionReasons(student, lessons, NOW, NO_SHOW_IDS, '00:00');
     expect(reasons.map(r => r.label)).toEqual(['Follow up']);
   });
 
   it('returns exactly one reason ("Needs guardian") for a minor with no linked guardian and no other issue', () => {
     const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: true, hasOutstandingFee: false };
-    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS);
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS, '00:00');
     expect(reasons.map(r => r.label)).toEqual(['Needs guardian']);
   });
 
   it('returns exactly one reason ("Fee due") for a student with only an outstanding fee, including the amount in its title', () => {
     const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: true, outstandingFeeAmount: 50 };
-    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS);
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS, '00:00');
     expect(reasons).toEqual([{ label: 'Fee due', title: 'Outstanding fee: $50.00' }]);
   });
 
   it('returns exactly one reason ("No-show follow-up") for a student only present in the no-show alert set', () => {
     const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
-    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, new Set([student.id]));
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, new Set([student.id]), '00:00');
     expect(reasons.map(r => r.label)).toEqual(['No-show follow-up']);
   });
 
@@ -368,20 +368,20 @@ describe('getNeedsAttentionReasons', () => {
   // detail view since both already share this one function.
   it('returns exactly one reason ("Birth date missing") for a student with no date of birth on file and no other issue', () => {
     const student = { ...BASE_STUDENT, dateOfBirth: undefined, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
-    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS);
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS, '00:00');
     expect(reasons.map(r => r.label)).toEqual(['Birth date missing']);
   });
 
   it('returns no "Birth date missing" reason once a date of birth is on file', () => {
     const student = { ...BASE_STUDENT, activeEnrollment: BASE_ENROLLMENT, needsGuardian: false, hasOutstandingFee: false };
-    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS);
+    const reasons = getNeedsAttentionReasons(student, CLEAN_LESSONS, NOW, NO_SHOW_IDS, '00:00');
     expect(reasons.map(r => r.label)).not.toContain('Birth date missing');
   });
 
   it('returns ALL applicable reasons at once, not just the first, for a student flagged by every check', () => {
     const student = { ...BASE_STUDENT, dateOfBirth: undefined, activeEnrollment: BASE_ENROLLMENT, needsGuardian: true, hasOutstandingFee: true, outstandingFeeAmount: 50 };
     const lessons = [lesson({ id: 'l1', date: daysAgo(3), status: 'no_show' })];
-    const reasons = getNeedsAttentionReasons(student, lessons, NOW, new Set([student.id]));
+    const reasons = getNeedsAttentionReasons(student, lessons, NOW, new Set([student.id]), '00:00');
     expect(reasons.map(r => r.label)).toEqual(['Follow up', 'Needs guardian', 'Birth date missing', 'Fee due', 'No-show follow-up']);
   });
 });
@@ -396,26 +396,26 @@ describe('all hours done and nothing on the calendar', () => {
 
   it.each([0, 13, 14, 60, 61, 200])('%i days after the last lesson, with an expired permit: nothing to call about, never inactive', (days) => {
     const lessons = ended(days, [lesson({ id: 'l2', date: daysAgo(Math.min(days, 3)), status: 'no_show' })]);
-    expect(computeStudentStatus(allDone, lessons, NOW, BASE_ENROLLMENT)).toEqual(FINISH);
-    expect(studentNeedsFollowup(allDone, lessons, NOW, BASE_ENROLLMENT)).toBe(false);
+    expect(computeStudentStatus(allDone, lessons, NOW, BASE_ENROLLMENT, '00:00')).toEqual(FINISH);
+    expect(studentNeedsFollowup(allDone, lessons, NOW, BASE_ENROLLMENT, '00:00')).toBe(false);
     expect(getFollowupReason(allDone, lessons, NOW, BASE_ENROLLMENT)).toBe('Mark the program complete');
-    expect(getNeedsAttentionReasons(allDone, lessons, NOW, new Set())).toEqual([]);
+    expect(getNeedsAttentionReasons(allDone, lessons, NOW, new Set(), '00:00')).toEqual([]);
   });
 
   it('a lesson of somebody else does not count, one of their own does', () => {
     const theirs = lesson({ id: 'l3', studentId: 'student-2', date: daysFromNow(2), status: 'scheduled' });
-    expect(computeStudentStatus(allDone, ended(61, [theirs]), NOW, BASE_ENROLLMENT)).toEqual(FINISH);
-    expect(computeStudentStatus(allDone, ended(61, [{ ...theirs, studentId: 'student-1' }]), NOW, BASE_ENROLLMENT).displayStatus).toBe('Needs Attention');
+    expect(computeStudentStatus(allDone, ended(61, [theirs]), NOW, BASE_ENROLLMENT, '00:00')).toEqual(FINISH);
+    expect(computeStudentStatus(allDone, ended(61, [{ ...theirs, studentId: 'student-1' }]), NOW, BASE_ENROLLMENT, '00:00').displayStatus).toBe('Needs Attention');
   });
 
   it.each([['an hour short', progress(99)], ['an adult on the lessons track', progress(100, 'lessons')], ['no progress loaded', undefined]])('%s: as before', (_who, own) => {
     const student = { ...allDone, learnerPermitExpiration: undefined, progress: own };
-    expect(computeStudentStatus(student, ended(14), NOW, BASE_ENROLLMENT).status).toBe('needs_attention');
-    expect(computeStudentStatus(student, ended(61), NOW, BASE_ENROLLMENT)).toMatchObject({ status: 'inactive', displayStatus: 'Inactive' });
+    expect(computeStudentStatus(student, ended(14), NOW, BASE_ENROLLMENT, '00:00').status).toBe('needs_attention');
+    expect(computeStudentStatus(student, ended(61), NOW, BASE_ENROLLMENT, '00:00')).toMatchObject({ status: 'inactive', displayStatus: 'Inactive' });
   });
 
   it.each(['suspended', 'inactive', 'withdrawn'] as const)('a %s program: as before', (status) => {
-    expect(computeStudentStatus(allDone, ended(61), NOW, { ...BASE_ENROLLMENT, status }).status).toBe('inactive');
+    expect(computeStudentStatus(allDone, ended(61), NOW, { ...BASE_ENROLLMENT, status }, '00:00').status).toBe('inactive');
   });
 });
 
@@ -466,7 +466,7 @@ describe('getCloseOutLabel - Drop student (docs/ARCHITECTURE.md section 67)', ()
       closeOut,
       paymentSummary: { outstandingBalance: 150 },
     } as unknown as Student;
-    const info = computeStudentStatus(student, [], NOW, null);
+    const info = computeStudentStatus(student, [], NOW, null, '00:00');
     expect(info.displayStatus).toBe('Dropped');
     expect(info.reason).toBe('Dropped - owes $150');
   });
