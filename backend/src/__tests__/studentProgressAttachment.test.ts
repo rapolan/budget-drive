@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { mockQuery, mockQueryNoHoursElsewhere, resetMockQuery, queryResult } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQueryNoHoursElsewhere }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const JWT_SECRET = 'test-jwt-secret-at-least-32-characters-long';
 const TENANT_ID = 'tenant-abc-123';
@@ -62,7 +63,7 @@ describe('GET /api/v1/students - progress attachment', () => {
     expect(student.progress.hoursCompleted).toBe(4.5);
 
     const lessonsCall = mockQuery.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('FROM lessons')
+      ([sql]) => typeof sql === 'string' && sql.includes('SELECT enrollment_id, status, duration')
     );
     expect(lessonsCall).toBeDefined();
     const [, params] = lessonsCall!;

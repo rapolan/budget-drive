@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockPaymentGetClient, mockQuery, resetMockQuery, queryResult } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockPaymentGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 vi.mock('../services/Ledger', () => ({
   ledger: {
     enabled: false,

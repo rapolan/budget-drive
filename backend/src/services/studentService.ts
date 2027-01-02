@@ -49,6 +49,7 @@ import {
 } from './closeOutRecords';
 import { StudentBalance, StudentLifecycleStatus } from '../types';
 import { countsAsDriving } from '../utils/drivingLessons';
+import { EXTRA_IS_RUNNING_ARCHIVE, extraLessonsOf, lessonBookingFor, loadProgramFacts } from './extraLessons';
 import { snapshotHash } from '../utils/canonicalJson';
 import { checkPermitDateOrder, checkStudentDateFormats } from '../utils/studentDateRules';
 
@@ -225,6 +226,8 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
     }
   }
 
+  const programs = await loadProgramFacts(tenantId, studentIds);
+
   return students.map(student => {
     const age = calculateAge(student.dateOfBirth, timezone);
     const isMinor = age === null || age < 18;
@@ -318,6 +321,8 @@ async function attachProgress(students: Student[], tenantId: string): Promise<St
       progress,
       needsGuardian,
       activeEnrollment,
+      extraLessons: extraLessonsOf(programs.get(student.id) ?? []),
+      lessonBooking: lessonBookingFor(student, programs.get(student.id) ?? []),
       deEnrollment,
       paymentSummary,
       closeOut: closeOutsByStudent.get(student.id) ?? null,
@@ -504,7 +509,8 @@ export const getStudentById = async (
   const outstandingFees = await getOutstandingFlagsForStudent(tenantId, student.id);
 
   const enrollments = await getEnrollmentsForStudent(id, tenantId, student);
-  const driverTrainingEnrollments = enrollments.filter(e => e.programType === 'driver_training');
+  // Never the extra lessons (§135): the page shows what the student finished.
+  const driverTrainingEnrollments = enrollments.filter(e => e.programType === 'driver_training' && !e.isExtra);
   // Active always wins (a returning student's new program never shows a
   // stale status from an old one); otherwise the most recently completed
   // one (so a finished program drives "Completed" rather than "No Active
@@ -566,6 +572,8 @@ export const getStudentById = async (
     progress: activeDriverTraining?.progress,
     needsGuardian,
     enrollments,
+    extraLessons: extraLessonsOf(enrollments),
+    lessonBooking: lessonBookingFor(student, enrollments),
     paymentSummary,
     closeOut,
     ...lifecycleFields(closeOutFacts, money),
@@ -1172,14 +1180,14 @@ async function trainingHoursEnrollmentToChange(
               SELECT 1 FROM certificates c WHERE c.enrollment_id = e.id AND c.tenant_id = s.tenant_id
             ) AS has_certificate,
             (SELECT d.hours_required FROM enrollments d
-              WHERE d.student_id = s.id AND d.tenant_id = s.tenant_id AND d.program_type = 'driver_training'
+              WHERE d.student_id = s.id AND d.tenant_id = s.tenant_id AND d.program_type = 'driver_training' AND NOT d.is_extra
               ORDER BY d.completed_at DESC NULLS LAST, d.updated_at DESC
               LIMIT 1) AS shown_hours,
             (SELECT ts.default_hours_required FROM tenant_settings ts WHERE ts.tenant_id = s.tenant_id) AS default_hours
        FROM students s
        LEFT JOIN enrollments e
          ON e.student_id = s.id AND e.tenant_id = s.tenant_id
-        AND e.program_type = 'driver_training' AND e.status = 'active'
+        AND e.program_type = 'driver_training' AND e.status = 'active' AND NOT e.is_extra
       WHERE s.id = $1 AND s.tenant_id = $2`,
     [studentId, tenantId]
   );
@@ -1531,7 +1539,7 @@ export const deleteStudent = async (
     const student = studentResult.rows[0];
 
     const enrollmentResult = await client.query(
-      `SELECT id, completed, status
+      `SELECT id, completed, status, is_extra
        FROM enrollments
        WHERE student_id = $1 AND tenant_id = $2
        FOR UPDATE`,
@@ -1545,7 +1553,7 @@ export const deleteStudent = async (
     if (blockers.length > 0) {
       // Archive accepts a not-yet-archived student with a completed
       // enrollment - the same filter archiveStudent applies.
-      const enrollments = enrollmentResult.rows as { completed: boolean; status: string }[];
+      const enrollments = enrollmentResult.rows as { completed: boolean; status: string; is_extra?: boolean }[];
       // Archive accepts (sealAndArchiveStudent): a completed enrollment, or
       // every enrollment completed/withdrawn - and, for everyone, the money
       // settled: nothing owed, no credit, balance known (§67).
@@ -1556,6 +1564,7 @@ export const deleteStudent = async (
       const canArchive =
         student.archived_at === null &&
         sealable &&
+        !enrollments.some((e) => e.is_extra && e.status === 'active') &&
         archiveMoneyBlocker(studentMoney((await loadEnrollmentBalances(tenantId, { studentId: id }, client)).values())) ===
           null;
       // Drop student (§67) is offered for a student still in the working
@@ -1715,7 +1724,7 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
   const candidatesResult = await query(
     `SELECT s.id AS student_id, s.full_name AS student_name,
        s.learner_permit_expiration,
-       e.id AS enrollment_id, e.program_type, e.completed, e.completed_at, e.status,
+       e.id AS enrollment_id, e.program_type, e.completed, e.completed_at, e.status, e.is_extra,
        e.withdrawn_reason, e.close_out_id,
        ${tenantLocalDateSql('e.withdrawn_at', 2)} AS withdrawn_date_local,
        co.reason_code AS close_out_reason_code,
@@ -1736,6 +1745,7 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
     completed: boolean;
     completed_at: Date | null;
     status: string;
+    is_extra: boolean;
     withdrawn_reason: string | null;
     close_out_id: string | null;
     withdrawn_date_local: string | null;
@@ -1758,7 +1768,8 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
   }
 
   // Batched "most recent lesson date per driver_training enrollment" -
-  // one query for every candidate BTW enrollment, not N+1.
+  // one query for every candidate BTW enrollment, not N+1. A student's extra
+  // lessons (§135) count for the finished program: see lastLessonOf.
   const btwEnrollmentIds = Array.from(byStudent.values())
     .flatMap((s) => s.enrollments)
     .filter((e) => e.program_type === 'driver_training' && e.completed)
@@ -1778,6 +1789,14 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
     }
   }
 
+  /** The last lesson of this program, or of the extra lessons after it. */
+  const lastLessonOf = (enrollments: CandidateRow[], enrollmentId: string): string | undefined =>
+    enrollments
+      .filter((e) => e.enrollment_id === enrollmentId || e.is_extra)
+      .flatMap((e) => lastLessonByEnrollment.get(e.enrollment_id) ?? [])
+      .sort()
+      .pop();
+
   const eligible: ArchiveReadyEntry[] = [];
 
   for (const [studentId, student] of byStudent.entries()) {
@@ -1788,6 +1807,8 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
     const programTypes = new Set<'driver_training' | 'driver_education'>();
 
     for (const enrollment of student.enrollments) {
+      // Extra lessons that are over have no rule of their own; while they go on, nobody is archived.
+      if (enrollment.is_extra && enrollment.completed) continue;
       programTypes.add(enrollment.program_type);
 
       if (!enrollment.completed && enrollment.status === 'withdrawn') {
@@ -1832,7 +1853,7 @@ export const getArchiveReadyWorklist = async (tenantId: string): Promise<Archive
 
         if (!permitExpiration) {
           const lastActivity =
-            lastLessonByEnrollment.get(enrollment.enrollment_id) ??
+            lastLessonOf(student.enrollments, enrollment.enrollment_id) ??
             (enrollment.completed_at ? enrollment.completed_at.toISOString().split('T')[0] : null);
 
           if (lastActivity && daysBetweenTenantDates(lastActivity, todayStr) >= graceDays) {
@@ -2050,7 +2071,7 @@ export async function sealAndArchiveStudent(
 
   const enrollmentsResult = await db.query(
     // completed_at is written as completion_hash has it, never through a JS Date.
-    `SELECT id, program_type, status, completed, hours_required, manual_completed_hours, close_out_id,
+    `SELECT id, program_type, status, completed, is_extra, hours_required, manual_completed_hours, close_out_id,
             to_char(completed_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at_iso,
             ${tenantLocalDateSql('withdrawn_at', 3)} AS withdrawn_date_local
      FROM enrollments WHERE student_id = $1 AND tenant_id = $2
@@ -2058,6 +2079,7 @@ export async function sealAndArchiveStudent(
     [studentId, tenantId, timezone]
   );
   const enrollments = enrollmentsResult.rows as SealEnrollmentRow[];
+  if (enrollments.some((e) => e.is_extra && e.status === 'active')) throw new AppError(EXTRA_IS_RUNNING_ARCHIVE, 409);
 
   const completedEnrollments = enrollments.filter((e) => e.completed);
   const withdrawnEnrollments = enrollments.filter((e) => !e.completed && e.status === 'withdrawn');
@@ -2115,6 +2137,7 @@ interface SealEnrollmentRow {
   program_type: 'driver_training' | 'driver_education';
   status: string;
   completed: boolean;
+  is_extra?: boolean;
   hours_required: string | number;
   manual_completed_hours: string | number | null;
   close_out_id: string | null;

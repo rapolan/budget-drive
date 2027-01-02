@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

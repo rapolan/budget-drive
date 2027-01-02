@@ -208,6 +208,8 @@ export interface CalendarLessonExtras {
   // From studentProgressService.computeStudentProgress - the single source
   // of truth - over the lesson's enrollment. null when it can't be worked out.
   progress: StudentProgress | null;
+  // An extra lesson after finishing (§135).
+  isExtra?: boolean;
   previousLesson: CalendarPreviousLesson | null;
 }
 
@@ -276,9 +278,10 @@ function contactLines(lesson: CalendarLessonEvent, timezone: string): string[] {
  * "Lesson 2 · 2 of 6 hours done": the lesson number the office set (the
  * same one the lesson panel shows), then the student's real progress from
  * studentProgressService. Replaces the old "Lesson #N of M" estimate
- * (hours_required / 2).
+ * (hours_required / 2). Extra lessons after finishing (§135) have neither.
  */
 function progressLine(lesson: CalendarLessonEvent): string | null {
+  if (lesson.isExtra) return 'Extra lesson';
   const p = lesson.progress;
   const n = lesson.lesson_number != null && Number(lesson.lesson_number) > 0 ? Number(lesson.lesson_number) : null;
   let done: string | null = null;
@@ -414,7 +417,7 @@ export const loadCalendarExtras = async (
       [tenantId, studentIds]
     ),
     query(
-      `SELECT id, hours_required, completed, completed_at, completion_reason, track_override
+      `SELECT id, is_extra, hours_required, completed, completed_at, completion_reason, track_override
          FROM enrollments
         WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
       [tenantId, enrollmentIds]
@@ -492,6 +495,7 @@ export const loadCalendarExtras = async (
       : null;
     return {
       ...row,
+      isExtra: enrollment?.is_extra === true,
       guardians: (guardiansByStudent.get(row.student_id) ?? []).slice(0, MAX_CALENDAR_GUARDIANS),
       progress,
       previousLesson: previousByLesson.get(row.id) ?? null,

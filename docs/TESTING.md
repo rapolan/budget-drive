@@ -5206,6 +5206,27 @@ cd frontend && npx vitest run src/pages/Payments
 3. `/scheduling`, pick an instructor, stop the backend, pick another. **Pass looks like:** "The weekly hours didn't load." and no hours and no Save Week. Start the backend, "Try again": the hours of the one picked.
 4. Stop the backend and open Vehicles, Instructors, Archive, Classroom and Certificates from the menu. **Pass looks like:** "didn't load" with "Try again", not "No vehicles found".
 
+### 2.185 Extra lessons after finishing (feat/extra-lessons)
+
+See `docs/ARCHITECTURE.md` §135 "Extra lessons after finishing".
+
+```
+cd backend && npx vitest run extraLessonsRealDb extraProgramMigrationRealDb studentNextStep
+cd frontend && npx vitest run Student.extraLessons bookingExtra nextStepCases studentCards
+```
+
+- The first two need `TEST_DATABASE_URL`. `extraProgramMigrationRealDb` has a database of its own: 2,000 old programs read the same before and after the migration, the old app's own inserts still work, and the undo works.
+- **A test that answers the queries of `lessonService`, `paymentService` or `feeFlagService` by hand** also replaces `services/extraLessons`, with `mocks/noExtraLessons.ts`: a student without extra lessons. What extra lessons do is only tested on a real database.
+
+**By hand**, as an owner, with a student under Completed:
+1. "Book a lesson", pick a time. **Pass looks like:** the blue note "Leo finished behind the wheel. This is an extra lesson." Add a second one: "These are extra lessons."
+2. Book them. **Pass looks like:** the student is under Active with "Extra lessons", a check mark in the ring, the badges, and no hours "to go". Programs shows both, and the "..." menu has no Drop.
+3. Mark one a no-show with a fee. **Pass looks like:** Call, then Pay. Close the follow-up, pay the fee, mark or cancel the other lesson. **Pass looks like:** the student is under Completed, without a button.
+4. Void a payment of an extra lesson. **Pass looks like:** the student is under Active again, with Pay.
+5. Programs, Reopen on the finished program while extra lessons run. **Pass looks like:** a red sentence, and nothing changed.
+6. "Book a lesson" for somebody who was dropped. **Pass looks like:** a sentence that says to reopen the program first, and no days to pick.
+7. Certificates. **Pass looks like:** the student is there once, for the finished program.
+
 ---
 
 ## 3. Known issues to route around

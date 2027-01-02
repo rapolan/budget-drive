@@ -57,7 +57,7 @@ export const OneStudent: React.FC<OneStudentProps> = ({ student, past, next, les
     nameRef.current?.focus({ preventScroll: true });
   }, [alone]);
 
-  const { ring, line } = progressWords(student.progress, past);
+  const { ring, line } = progressWords(student, past);
   const permit = permitWords(student);
   const pickup = pickupOf(student);
   const program = programLine(student);

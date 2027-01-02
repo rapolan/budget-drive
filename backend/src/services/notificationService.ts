@@ -10,8 +10,9 @@
  * this table only tracks whether it's been dismissed.
  */
 
-import { query } from '../config/database';
 import { poolQueryable, type Queryable } from './balanceService';
+import { withTransaction } from './bookingLocks';
+import { holdStudentOf, settleExtraLessons } from './extraLessons';
 import { Notification } from '../types';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
@@ -22,9 +23,10 @@ export const createNoShowNotification = async (
   tenantId: string,
   userId: string,
   studentId: string,
-  studentName: string
+  studentName: string,
+  db: Queryable = poolQueryable
 ): Promise<Notification> => {
-  const result = await query(
+  const result = await db.query(
     `INSERT INTO notifications (
       tenant_id, user_id, type, title, message,
       related_entity_type, related_entity_id, action_url, action_label
@@ -44,18 +46,21 @@ export const createNoShowNotification = async (
   return keysToCamel(result.rows[0]) as Notification;
 };
 
-export const dismissNotification = async (id: string, tenantId: string): Promise<void> => {
-  const result = await query(
-    `UPDATE notifications SET is_read = true, read_at = NOW()
-     WHERE id = $1 AND tenant_id = $2
-     RETURNING id`,
-    [id, tenantId]
-  );
-
-  if (result.rows.length === 0) {
-    logger.warn('Notification not found for dismissal', { tenantId, notificationId: id });
-  }
-};
+export const dismissNotification = async (id: string, tenantId: string, userId?: string): Promise<void> =>
+  withTransaction(async (db) => {
+    const studentId = await holdStudentOf(db, tenantId, 'followUp', id);
+    const result = await db.query(
+      `UPDATE notifications SET is_read = true, read_at = NOW()
+       WHERE id = $1 AND tenant_id = $2
+       RETURNING id`,
+      [id, tenantId]
+    );
+    if (result.rows.length === 0) {
+      logger.warn('Notification not found for dismissal', { tenantId, notificationId: id });
+    }
+    // A no-show follow-up that is closed may be the last thing extra lessons waited for (§135).
+    await settleExtraLessons(db, tenantId, studentId, userId);
+  });
 
 /**
  * Marks any active undismissed no-show notification for a student as read.

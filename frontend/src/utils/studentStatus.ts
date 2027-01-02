@@ -116,6 +116,32 @@ export interface StatusInfo {
   upcomingLessonCount?: number; // For scheduled students
 }
 
+const TO_MARK: StatusInfo = { status: 'to_mark', displayStatus: 'Lesson to mark', reason: 'A lesson is over and not marked yet', actionRequired: true };
+
+/** Under the name of who finished and has lessons again (§135). */
+export const EXTRA_LESSONS = 'Extra lessons';
+
+/** The next lesson, in the words of a status. */
+function nextLessonWords(upcoming: Lesson[], today: string): string {
+  const nextLesson = [...upcoming].sort((a, b) => toDateOnlyString(a.date).localeCompare(toDateOnlyString(b.date)))[0];
+  // Same UTC-vs-local mismatch as isUpcomingScheduledLesson above -
+  // compare calendar-date strings, not a UTC-shifted Date's toDateString().
+  const date = toDateOnlyString(nextLesson.date);
+  return date === today ? `Lesson today at ${nextLesson.startTime}` : `Next lesson: ${parseLocalDate(date).toLocaleDateString()}`;
+}
+
+/**
+ * Extra lessons of a student who finished (docs/ARCHITECTURE.md §135): nothing is to
+ * book, to finish or to call about because of the days, so never ready to book, needing
+ * attention or inactive. Without a lesson left only money, a fee or the no-show
+ * follow-up is open, which Home and the record count by themselves.
+ */
+function extraStatus(upcoming: Lesson[], waiting: boolean, today: string): StatusInfo {
+  if (waiting) return TO_MARK;
+  if (upcoming.length === 0) return { status: 'completed', displayStatus: EXTRA_LESSONS, reason: 'No extra lesson on the calendar' };
+  return { status: 'scheduled', displayStatus: EXTRA_LESSONS, reason: nextLessonWords(upcoming, today), upcomingLessonCount: upcoming.length };
+}
+
 /**
  * Compute the actual student status based on lessons and data
  *
@@ -126,7 +152,8 @@ export interface StatusInfo {
  * completed enrollment to "Inactive"):
  * 1. Dropped (withdrawn) / Suspended / Inactive (enrollment.status) - archive
  * 2. No active enrollment at all
- * 3. Completed - explicit admin-verified completion
+ * 3. Completed - explicit admin-verified completion; with extra lessons
+ *    running (§135) only their own three answers: to mark, booked, or none left
  * 4. All hours done - nothing left to book, only to be marked complete
  * 5. 60+ days no activity (only reachable for an enrollment still active
  *    and not completed - every terminal state above already returned), and
@@ -238,6 +265,7 @@ export function computeStudentStatus(
   // against seed student Naomi Frasier, completed Aug 3 with her last
   // lesson Jun 14, previously showing "Inactive").
   if (activeEnrollment.completed) {
+    if (student.extraLessons) return extraStatus(upcomingLessons, waitsToBeMarked(studentLessons, nowDateStr, time), nowDateStr);
     return {
       status: 'completed',
       displayStatus: 'Completed',
@@ -284,7 +312,7 @@ export function computeStudentStatus(
   }
 
   if (waiting) {
-    return { status: 'to_mark', displayStatus: 'Lesson to mark', reason: 'A lesson is over and not marked yet', actionRequired: true };
+    return TO_MARK;
   }
 
   // 4. SCHEDULED: Has upcoming lesson(s). Count is non-cancelled upcoming
@@ -292,21 +320,10 @@ export function computeStudentStatus(
   // filters to status === 'scheduled' (excludes cancelled/no_show), so its
   // length is exactly that count.
   if (upcomingLessons.length > 0) {
-    const nextLesson = upcomingLessons.sort((a, b) =>
-      toDateOnlyString(a.date).localeCompare(toDateOnlyString(b.date))
-    )[0];
-    // Same UTC-vs-local mismatch as isUpcomingScheduledLesson above -
-    // compare calendar-date strings, not a UTC-shifted Date's toDateString().
-    const nextLessonDateStr = toDateOnlyString(nextLesson.date);
-    const isToday = nextLessonDateStr === nowDateStr;
-    const nextLessonDate = parseLocalDate(nextLessonDateStr);
-
     return {
       status: 'scheduled',
       displayStatus: `Scheduled (${upcomingLessons.length})`,
-      reason: isToday
-        ? `Lesson today at ${nextLesson.startTime}`
-        : `Next lesson: ${nextLessonDate.toLocaleDateString()}`,
+      reason: nextLessonWords(upcomingLessons, nowDateStr),
       upcomingLessonCount: upcomingLessons.length,
     };
   }

@@ -6,6 +6,7 @@
 
 import { createLogger } from '../utils/logger';
 import { withTransaction } from './bookingLocks';
+import { holdStudent, settleExtraLessons } from './extraLessons';
 import { dismissNoShowNotificationsForStudent } from './notificationService';
 import { whenToCall } from './studentOverviewService';
 import { updateStudent } from './studentService';
@@ -18,9 +19,11 @@ const logger = createLogger('StudentContactService');
  */
 export async function markContacted(tenantId: string, studentId: string, userId?: string): ReturnType<typeof whenToCall> {
   await withTransaction(async (db) => {
+    await holdStudent(db, tenantId, studentId);
     // A student of another school: 404, before any alert is touched.
     await updateStudent(studentId, tenantId, { lastContactedAt: new Date() }, userId, db);
     await dismissNoShowNotificationsForStudent(tenantId, studentId, db);
+    await settleExtraLessons(db, tenantId, studentId, userId);
   });
   try {
     return await whenToCall(tenantId, studentId);

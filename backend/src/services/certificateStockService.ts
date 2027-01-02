@@ -947,7 +947,7 @@ async function resolveBtwEnrollment(db: Queryable, tenantId: string, entry: Work
             EXISTS (SELECT 1 FROM certificates c
                      WHERE c.enrollment_id = e.id AND c.tenant_id = e.tenant_id AND c.status = 'issued') AS has_certificate
        FROM enrollments e
-      WHERE e.tenant_id = $1 AND e.student_id = $2 AND e.program_type = 'driver_training'
+      WHERE e.tenant_id = $1 AND e.student_id = $2 AND e.program_type = 'driver_training' AND NOT e.is_extra
       ORDER BY e.created_at`,
     [tenantId, entry.studentId]
   );
@@ -1219,7 +1219,7 @@ export async function getStudentBtwSummary(tenantId: string, studentId: string) 
   if (student.rows.length === 0) throw new AppError('Student not found', 404);
   const s = student.rows[0];
   const enrollments = await db.query(
-    `SELECT id, status FROM enrollments WHERE tenant_id = $1 AND student_id = $2 AND program_type = 'driver_training' ORDER BY created_at`,
+    `SELECT id, status FROM enrollments WHERE tenant_id = $1 AND student_id = $2 AND program_type = 'driver_training' AND NOT is_extra ORDER BY created_at`,
     [tenantId, studentId]
   );
   const list = [];

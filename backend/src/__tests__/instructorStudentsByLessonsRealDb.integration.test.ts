@@ -255,7 +255,7 @@ describe('real-Postgres: an instructor\'s students go by their lessons (§28)', 
   });
 
   describe('what the server sends', () => {
-    const FIELDS = ['activeEnrollment', 'contactOpen', 'enrollments', 'firstName', 'fullName', 'id', 'isMinor', 'lastLessonNote', 'lastLessonWithYou', 'lastName', 'permitExpiration', 'permitStatus', 'phone', 'pickupAddress', 'primaryGuardian', 'progress'];
+    const FIELDS = ['activeEnrollment', 'contactOpen', 'enrollments', 'extraLessons', 'firstName', 'fullName', 'id', 'isMinor', 'lastLessonNote', 'lastLessonWithYou', 'lastName', 'permitExpiration', 'permitStatus', 'phone', 'pickupAddress', 'primaryGuardian', 'progress'];
     const without = (text: string, words: string[]) => words.filter((word) => text.includes(word));
     const lessonOf = async (lessonId: string) => (await ok(me(`/lessons/instructor/${school.mine}`))).data.find((l: Row) => l.id === lessonId);
 

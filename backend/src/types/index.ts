@@ -448,6 +448,11 @@ export interface Student {
   // null means no active driver_training enrollment exists right now -
   // callers must handle that explicitly, not read through to `undefined`.
   activeEnrollment?: ActiveEnrollmentSummary | null;
+  // Extra lessons after finishing (§135) that are going on now, or null.
+  // activeEnrollment and progress stay those of the finished program.
+  extraLessons?: ExtraLessons | null;
+  // What a new lesson would belong to, or why none can be booked (§135).
+  lessonBooking?: LessonBooking;
   // Program-aware Students list: this student's driver_education
   // enrollment, if any - attached alongside activeEnrollment so the
   // frontend can tell "no BTW enrollment" apart from "DE student, never
@@ -539,6 +544,21 @@ export interface Student {
   archiveHoldReason: string | null;
   archiveHeldAt: Date | null;
   archiveHeldBy: string | null;
+}
+
+/** The program of a student's extra lessons (§135) while it is going on. */
+export interface ExtraLessons {
+  enrollmentId: string;
+}
+
+/** What a new lesson of a student belongs to (§135, extraLessons.lessonBookingFor). */
+export interface LessonBooking {
+  /** They finished behind the wheel: it is an extra lesson. */
+  extra: boolean;
+  /** The program going on; for the first extra lesson, the finished one. */
+  enrollmentId: string | null;
+  /** Why nothing can be booked, and what to do first. Null: it can. */
+  reason: string | null;
 }
 
 // =====================================================
@@ -813,7 +833,11 @@ export interface Enrollment {
   paymentArrangementSetBy: string | null;
   paymentArrangementNote: string | null;
 
-  progress?: StudentProgress; // Attached by enrollment read paths
+  // Extra lessons after finishing behind the wheel (§135): no required hours,
+  // no certificate, and it ends by itself. Optional: a narrower SELECT may not carry it.
+  isExtra?: boolean;
+
+  progress?: StudentProgress; // Attached by enrollment read paths; not for extra lessons
   otherSchoolHours?: OtherSchoolHours[]; // The same; the removed ones too, oldest first
   paymentSummary?: EnrollmentPaymentSummary; // Derived from payments, attached by enrollment read paths
   certificateExists?: boolean; // Attached only on the reopen response - enrollment-scoped (certificates.enrollment_id)
@@ -1143,6 +1167,8 @@ export interface Lesson {
   // these same endpoints and must not receive other student fields.
   studentName?: string;
   enrollmentId: string; // The student's active driver_training enrollment at booking time
+  // An extra lesson after finishing behind the wheel (§135). Set by the reads of lessons.
+  isExtra?: boolean;
   instructorId: string;
   vehicleId: string | null;
 

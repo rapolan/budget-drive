@@ -71,7 +71,7 @@ describe.runIf(TEST_DATABASE_URL)('real-Postgres: a booking while the program is
       { timeout: 5000 });
       await stopping.query('COMMIT');
 
-      expect(await booking).toMatchObject({ statusCode: 400, message: 'Student has no active driver_training enrollment' });
+      expect(await booking).toMatchObject({ statusCode: 400, message: 'The program of this student changed in the meantime. Look at it again.' });
     } finally {
       stopping.release();
     }

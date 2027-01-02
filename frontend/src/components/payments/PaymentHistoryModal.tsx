@@ -181,7 +181,8 @@ export const PaymentHistoryModal: React.FC<PaymentHistoryModalProps> = ({
   };
 
   const arranged = Boolean(student?.activeEnrollment?.paymentArrangementSetAt);
-  const setsArrangement = Boolean(student?.activeEnrollment && canAdjust && !student.activeEnrollment.paymentArrangementSetAt);
+  // While extra lessons run, this would be written on the finished program, which never changes (§135).
+  const setsArrangement = Boolean(student?.activeEnrollment && !student.extraLessons && canAdjust && !student.activeEnrollment.paymentArrangementSetAt);
 
   // Owed, or held for them: never a sign, always the word.
   const inCredit = outstandingBalance === 0 && creditBalance > 0;

@@ -20,6 +20,7 @@ import { Certificate, Enrollment, OtherSchoolHours } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { keysToCamel } from '../utils/caseConversion';
 import { createLogger } from '../utils/logger';
+import { EXTRA_HAS_NO_CERTIFICATE, refuseExtra } from './extraLessons';
 import { getTenantSettings } from './tenantService';
 import { resolveTenantTimezone, tenantLocalDateSql, tenantToday, zonedWallClockToUtc } from '../utils/tenantTime';
 import { countsAsDrivingSql } from '../utils/drivingLessons';
@@ -155,12 +156,13 @@ export async function insertIssuedCertificateRow(
   // The canonical record's enrollment facts, resolved in the tenant's zone.
   const timezone = resolveTenantTimezone((await getTenantSettings(tenantId))?.timezone);
   const enrollmentFacts = await db.query(
-    `SELECT e.program_type, e.status,
+    `SELECT e.program_type, e.status, e.is_extra,
             CASE WHEN e.completed_at IS NULL THEN NULL ELSE ${tenantLocalDateSql('e.completed_at', 3)} END AS completion_date
        FROM enrollments e WHERE e.id = $1 AND e.tenant_id = $2`,
     [data.enrollment.id, tenantId, timezone]
   );
   const program = enrollmentFacts.rows[0] ?? {};
+  refuseExtra({ isExtra: program.is_extra }, EXTRA_HAS_NO_CERTIFICATE);
   refuseIfWithdrawn(program.status);
   const hours = await loadProgramHours(db, tenantId, data.enrollment);
   const preparedByIdentityId = await identityIdFor(db, data.preparedBy);
@@ -335,6 +337,7 @@ export const getAwaitingCertificateWorklist = async (
          OR (e.program_type = 'driver_education' AND e.de_delivery_mode IS NOT NULL)
        )
        AND e.completed = true
+       AND NOT e.is_extra
        AND e.status <> 'withdrawn'
        AND c.id IS NULL
      ORDER BY e.completed_at ASC`,
@@ -909,6 +912,7 @@ export const recordCertificate = async (
   }
   const enrollment = keysToCamel(enrollmentResult.rows[0]) as Enrollment;
 
+  refuseExtra(enrollment, EXTRA_HAS_NO_CERTIFICATE);
   refuseIfWithdrawn(enrollment.status);
   if (!enrollment.completed) {
     throw new AppError('Cannot record a certificate for an enrollment that is not completed', 400);

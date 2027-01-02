@@ -199,6 +199,12 @@ describe('calendar event: progress from studentProgressService', () => {
     expect(text).toContain('Lesson 2 · Program completed');
   });
 
+  it('an extra lesson after finishing (§135): that, and no number and no hours', () => {
+    const text = description(row({ isExtra: true, lesson_number: 4 }));
+    expect(text).toMatch(/^Extra lesson$/m);
+    expect(text).not.toMatch(/Lesson 4|hours done|Program completed/);
+  });
+
   it('no progress available: no progress line, and never the old estimate', () => {
     const text = description(row({ progress: null }));
     expect(text).not.toMatch(/hours done|lessons done|Lesson #/);

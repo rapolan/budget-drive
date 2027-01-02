@@ -266,6 +266,8 @@ export interface InstructorStudent {
   primaryGuardian: { firstName: string | null; lastName: string | null; phone: string | null } | null;
   progress: StudentProgress | null;
   activeEnrollment: { id: string; programType: string; status: string } | null;
+  /** They finished, and have extra lessons now (§135). */
+  extraLessons?: boolean;
   enrollments: { id: string; studentId: string | null; programType: string; status: string; assignedInstructorId: string | null; progress: StudentProgress | null }[];
   // The last completed lesson's after-lesson note (school-local date); of a
   // past student only the instructor's own.
@@ -325,6 +327,14 @@ export interface Student {
   // `progress` (a computed hours/lessons view, not a grab-bag). null means
   // no active driver_training enrollment right now - handle it explicitly.
   activeEnrollment?: ActiveEnrollmentSummary | null;
+  /**
+   * Extra lessons of a student who finished behind the wheel are running
+   * (docs/ARCHITECTURE.md §135). `activeEnrollment` and `progress` stay the
+   * finished program's; this is the program beside it.
+   */
+  extraLessons?: { enrollmentId: string } | null;
+  /** What a lesson booked now would be, by the server's rule (§135). Not for an instructor. */
+  lessonBooking?: LessonBooking;
   // This student's driver_education enrollment (at most one, ever),
   // attached alongside activeEnrollment on every list/detail read - lets
   // the Students page distinguish "no BTW enrollment" from "DE student,
@@ -453,6 +463,17 @@ export interface EnrollmentPaymentSummary {
   writtenOff?: number;
 }
 
+/**
+ * What a new lesson would be booked on (§135). `extra`: the student finished, so it is
+ * an extra lesson. `enrollmentId`: whose numbers to ask the payment status for.
+ * `reason`: no lesson can be booked, in words for the office; null when it can.
+ */
+export interface LessonBooking {
+  extra: boolean;
+  enrollmentId: string | null;
+  reason: string | null;
+}
+
 // Small, explicit lifecycle view attached to Student.activeEnrollment - just
 // the fields studentStatus.ts needs to compute a workflow status, not the
 // full Enrollment shape.
@@ -520,6 +541,8 @@ export interface Enrollment {
   tenantId: string;
   studentId: string;
   programType: ProgramType;
+  /** Extra lessons after a finished program (§135): no hours, no certificate, and it ends by itself. */
+  isExtra?: boolean;
   status: 'active' | 'completed' | 'inactive' | 'suspended' | 'withdrawn';
   enrollmentDate: Date;
   hoursRequired: number;
@@ -721,6 +744,8 @@ export interface Lesson {
   // instructor, or outside the page), while this is always present.
   studentName?: string;
   enrollmentId: string; // The student's driver_training enrollment this lesson belongs to
+  /** One of the extra lessons after a finished program (§135). */
+  isExtra?: boolean;
   instructorId: string;
   // Only from GET /lessons/search: also there for an instructor who has left.
   instructorName?: string;
@@ -985,6 +1010,8 @@ export interface CreditToRefundPayment {
 export interface CreditToRefundEnrollment {
   enrollmentId: string;
   programType: ProgramType;
+  /** Extra lessons after finishing (§135). */
+  isExtra?: boolean;
   credit: number;
   payments: CreditToRefundPayment[]; // newest first
 }

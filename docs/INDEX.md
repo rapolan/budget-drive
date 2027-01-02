@@ -61,6 +61,7 @@ Find your subject, then open **only** the § named here. ARCHITECTURE.md is 6,00
 | Guardians | **§8** | 2.3b to 2.3k | `services/guardianService.ts`, `services/studentGuardianService.ts` |
 | Programs (enrollments) | §11, §15 | 2.43, 2.44, 2.45 | `services/enrollmentService.ts` |
 | The Programs window: completing, withdrawing, reopening, adding a program | **§135**, §11 "Reopening a program", §67 | 2.182, 2.45a | `services/enrollmentService.ts`, `components/students/programs` |
+| Extra lessons after finishing | **§135** "Extra lessons after finishing", §108, §129, §67 | 2.185 | `services/extraLessons.ts`, `components/scheduling/SmartBookingForm` |
 | Hours and progress | **§122**, §121, §123, §6 | 2.163, 2.162, 2.164 | `services/studentProgressService.ts`, `utils/drivingLessons.ts`, `services/otherSchoolHoursService.ts` |
 | Badges | **§122** "Badges" | 2.179 | `services/studentBadgeService.ts`, `components/badges/Badges.tsx` |
 | Finishing a program | **§109**, §110, §122 | 2.150, 2.151 | `services/programRecords.ts` |

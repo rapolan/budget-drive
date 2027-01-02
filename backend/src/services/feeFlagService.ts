@@ -58,6 +58,7 @@ import { feeKindSql, type FeeKind } from '../utils/feeKind';
 import { EVERYDAY_PAYMENT_METHODS, isValidUUID } from '../middleware/validate';
 import { isCalendarDate } from '../utils/studentDateRules';
 import { recordAudit } from './auditService';
+import { holdStudent, holdStudentOf, settleExtraLessons } from './extraLessons';
 import * as paymentService from './paymentService';
 import { withTransactionAndAfter, type OpenTransaction } from './transaction';
 
@@ -467,8 +468,10 @@ export const markPaidToMe = async (
   const client = await getClient();
   try {
     await client.query('BEGIN');
+    const studentId = await holdStudentOf(client, tenantId, 'fee', flagId);
     const updated = await markFlagPaidToInstructor(client, flagId, tenantId, caller.userId, paid);
     if (!updated) throw new AppError('This fee is no longer outstanding', 409);
+    await settleExtraLessons(client, tenantId, studentId, caller.userId);
     await client.query('COMMIT');
     logger.info('Instructor marked a fee paid to them', { tenantId, feeFlagId: flagId, method: paid.method });
     return updated;
@@ -493,6 +496,7 @@ export const undoPaidToInstructor = async (
   const client = await getClient();
   try {
     await client.query('BEGIN');
+    const studentId = await holdStudentOf(client, tenantId, 'fee', flagId);
     const before = await client.query(
       `SELECT status, instructor_paid_method, instructor_paid_on::text AS instructor_paid_on, instructor_paid_marked_by
          FROM fee_flags WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
@@ -528,6 +532,7 @@ export const undoPaidToInstructor = async (
       },
       client
     );
+    await settleExtraLessons(client, tenantId, studentId, actorUserId);
     await client.query('COMMIT');
     logger.info('Undid a fee marked paid to the instructor', { tenantId, feeFlagId: flagId });
     return keysToCamel(result.rows[0]) as FeeFlag;
@@ -589,6 +594,7 @@ export const recordPaymentForFeeFlag = async (
 ): Promise<FeeFlag> => {
   if (!tx) return withTransactionAndAfter((own) => recordPaymentForFeeFlag(id, tenantId, userId, input, own));
   const { db } = tx;
+  const studentId = await holdStudentOf(db, tenantId, 'fee', id);
   const flagResult = await db.query(
     `SELECT * FROM fee_flags WHERE id = $1 AND tenant_id = $2 AND status = 'outstanding' FOR UPDATE`,
     [id, tenantId]
@@ -629,6 +635,7 @@ export const recordPaymentForFeeFlag = async (
      RETURNING *`,
     [payment.id, id, tenantId]
   );
+  await settleExtraLessons(db, tenantId, studentId, userId);
 
   return keysToCamel(result.rows[0]) as FeeFlag;
 };
@@ -676,6 +683,7 @@ export const markStudentFeesPaid = async (
   const chosen = request.fees === undefined ? null : assertChosen(request.fees);
   const timezone = await tenantTimezone(tenantId);
   return withTransactionAndAfter(async (tx) => {
+    await holdStudent(tx.db, tenantId, studentId);
     // Always in id order, so two people marking the same fees wait for each other.
     const { rows } = await tx.db.query(
       `SELECT ff.*, l.instructor_id AS "owedToId"
@@ -710,6 +718,7 @@ export const markStudentFeesPaid = async (
         resolved.push(marked);
       }
     }
+    await settleExtraLessons(tx.db, tenantId, studentId, userId);
 
     logger.info("Marked a student's fees paid", {
       tenantId,

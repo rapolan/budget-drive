@@ -2,7 +2,7 @@ import type { SchoolClock } from '@/hooks/useSchoolClock';
 import type { InstructorStudent, Lesson } from '@/types';
 import { lessonsDone, lessonsLine, lessonsWords } from './drivingHours';
 import { dayOf, hoursOf, inOrder, stateNow } from './instructorDay';
-import { notCounted } from './lessonKind';
+import { EXTRA_LESSON, notCounted } from './lessonKind';
 import { COMPLETED, dayWords, fullDayWords, lessonPanelRing, lessonWords, type Ring } from './studentCards';
 import { addCalendarDays, format12Hour, formatCalendarDate } from './timeFormat';
 
@@ -49,7 +49,9 @@ export const taughtLessons = (lessons: Lesson[], studentId: string): Lesson[] =>
   lessons.filter((lesson) => lesson.studentId === studentId && lesson.status === 'completed' && !notCounted(lesson)).sort((a, b) => inOrder(b, a));
 
 /** The ring, and beside it what is done and to go. Of a past student nothing is "to go" with this instructor. */
-export function progressWords(progress: InstructorStudent['progress'], past = false): { ring: Ring; line: string } {
+export function progressWords({ progress, extraLessons }: Pick<InstructorStudent, 'progress' | 'extraLessons'>, past = false): { ring: Ring; line: string } {
+  // They finished, so there is no progress to show (§135).
+  if (extraLessons && !past) return { ring: COMPLETED, line: EXTRA_LESSON };
   if (!progress) return { ring: { text: '–', spoken: 'No program', filled: 0, done: false }, line: 'No active enrollment' };
   if (progress.track === 'completed') return { ring: COMPLETED, line: 'Completed' };
   const ring = lessonPanelRing(progress);

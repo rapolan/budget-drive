@@ -325,7 +325,7 @@ describe('real-Postgres: Drop student + Balance box (§67)', () => {
         enrollments: [
           {
             enrollmentId,
-            programType: 'driver_training',
+            programType: 'driver_training', isExtra: false,
             credit: 200,
             payments: [
               { paymentId, date: '2026-11-10', paymentMethod: 'zelle', amount: 200, alreadyRefunded: 0, remaining: 200 },

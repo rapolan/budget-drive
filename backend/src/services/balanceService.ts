@@ -115,7 +115,10 @@ export function computeBalance(input: {
   totalCost: number | null;
   totalPaid: number;
   writtenOff: number;
+  /** Credit taken from another program (+) or given to one (-): balancesOf, extra lessons only (§135). */
+  creditShared?: number;
 }): EnrollmentPaymentSummary {
+  const shared = input.creditShared ?? 0;
   const totalPaid = round2(input.totalPaid);
   const writtenOff = round2(Math.max(0, input.writtenOff));
 
@@ -124,20 +127,63 @@ export function computeBalance(input: {
   }
 
   const totalCost = round2(input.totalCost);
-  const outstandingBalance = round2(Math.max(0, totalCost - totalPaid - writtenOff));
-  const creditBalance = round2(Math.max(0, totalPaid - totalCost));
+  const outstandingBalance = round2(Math.max(0, totalCost - totalPaid - writtenOff - Math.max(0, shared)));
+  const creditBalance = round2(Math.max(0, totalPaid - totalCost + Math.min(0, shared)));
 
   let paymentStatus: EnrollmentPaymentSummary['paymentStatus'] = 'unpaid';
   if (outstandingBalance === 0 && writtenOff > 0) {
     // Nothing left to collect because the rest was forgiven.
     paymentStatus = 'written_off';
-  } else if (outstandingBalance === 0 && totalPaid > 0) {
+  } else if (outstandingBalance === 0 && totalPaid + shared > 0) {
     paymentStatus = 'paid';
-  } else if (totalPaid > 0 && outstandingBalance > 0) {
+  } else if (totalPaid + shared > 0 && outstandingBalance > 0) {
     paymentStatus = 'partial';
   }
 
   return { totalPaid, outstandingBalance, paymentStatus, creditBalance, writtenOff };
+}
+
+/** One program's three sums, for balancesOf. */
+export interface ProgramMoney {
+  id: string;
+  studentId: string;
+  isExtra: boolean;
+  totalCost: number | null;
+  totalPaid: number;
+  writtenOff: number;
+}
+
+/**
+ * computeBalance for the programs of any number of students. Each program stands
+ * by itself, except for extra lessons (§135): credit of the student's other
+ * programs pays for them first, and what was paid too much on them counts for the
+ * others. No payment moves: only the two balances read lower, by the same amount,
+ * so a dollar is never both credit and owed. Between two ordinary programs
+ * nothing is shared, as always. `programs` must have all of a student's programs
+ * when one of them is extra; the order decides who gives first.
+ */
+export function balancesOf(programs: ProgramMoney[]): Map<string, { summary: EnrollmentPaymentSummary; creditShared: number }> {
+  const result = new Map(programs.map((p) => [p.id, { summary: computeBalance(p), creditShared: 0 }]));
+  for (const studentId of new Set(programs.filter((p) => p.isExtra).map((p) => p.studentId))) {
+    const theirs = programs.filter((p) => p.studentId === studentId);
+    const share = (owing: ProgramMoney[], giving: ProgramMoney[]) => {
+      for (const to of owing) {
+        for (const from of giving) {
+          const [needs, has] = [result.get(to.id)!, result.get(from.id)!];
+          const amount = Math.min(needs.summary.outstandingBalance ?? 0, has.summary.creditBalance ?? 0);
+          if (to.id === from.id || amount <= 0) continue;
+          for (const [program, moved] of [[to, amount], [from, -amount]] as const) {
+            const creditShared = round2(result.get(program.id)!.creditShared + moved);
+            result.set(program.id, { summary: computeBalance({ ...program, creditShared }), creditShared });
+          }
+        }
+      }
+    };
+    const extra = theirs.filter((p) => p.isExtra);
+    share(extra, theirs);
+    share(theirs.filter((p) => !p.isExtra), extra);
+  }
+  return result;
 }
 
 /**
@@ -215,6 +261,10 @@ export interface EnrollmentBalance {
    * was unknown and costUnknownCountsAsZero applies.
    */
   totalCost: number | null;
+  /** Extra lessons after finishing (§135). */
+  isExtra: boolean;
+  /** Credit from another program in this summary (+), or given to one (-): balancesOf. 0 for everybody without extra lessons. */
+  creditShared: number;
   summary: EnrollmentPaymentSummary;
 }
 
@@ -331,7 +381,11 @@ export async function loadEnrollmentBalances(
   if ('enrollmentIds' in scope) {
     if (scope.enrollmentIds.length === 0) return new Map();
     params.push(scope.enrollmentIds);
-    scopeSql = 'AND e.id = ANY($2::uuid[])';
+    // With extra lessons a balance depends on the student's other programs too (balancesOf).
+    scopeSql = `AND (e.id = ANY($2::uuid[]) OR e.student_id IN (
+       SELECT x.student_id FROM enrollments x
+        WHERE x.tenant_id = $1 AND x.is_extra
+          AND x.student_id IN (SELECT a.student_id FROM enrollments a WHERE a.tenant_id = $1 AND a.id = ANY($2::uuid[]))))`;
   } else if ('studentId' in scope) {
     params.push(scope.studentId);
     scopeSql = 'AND e.student_id = $2';
@@ -351,7 +405,7 @@ export async function loadEnrollmentBalances(
 
   const result = await db.query(
     `SELECT e.id AS enrollment_id, e.student_id, e.program_type, e.total_cost AS total_cost_override,
-            e.status, e.completed,
+            e.status, e.completed, e.is_extra,
             EXISTS (SELECT 1 FROM enrollments ae
                     WHERE ae.tenant_id = e.tenant_id AND ae.student_id = e.student_id
                       AND ae.status = 'active') AS student_has_active,
@@ -386,34 +440,39 @@ export async function loadEnrollmentBalances(
        WHERE tenant_id = $1
        GROUP BY enrollment_id
      ) wt ON wt.enrollment_id = e.id
-     WHERE e.tenant_id = $1 ${scopeSql}`,
+     WHERE e.tenant_id = $1 ${scopeSql}
+     ORDER BY e.created_at, e.id`,
     params
   );
 
-  const map = new Map<string, EnrollmentBalance>();
-  for (const row of result.rows) {
+  const programs = result.rows.map((row) => {
     const completed = row.completed === true;
     const asDropped = options.asDroppedStudentId !== undefined && row.student_id === options.asDroppedStudentId;
     const status = asDropped && row.status === 'active' && !completed ? 'withdrawn' : row.status;
     const studentHasActive = asDropped ? false : row.student_has_active === true;
     let totalCost = deriveTotalCost(row.total_cost_override, Number(row.lesson_cost_sum), Number(row.lesson_count));
-    if (totalCost === null && costUnknownCountsAsZero({ status, completed, studentHasActive })) {
+    const isExtra = row.is_extra === true;
+    // Extra lessons cost what their lessons cost: with every one cancelled, nothing.
+    if (totalCost === null && (isExtra || costUnknownCountsAsZero({ status, completed, studentHasActive }))) {
       totalCost = 0;
     }
-    const summary = computeBalance({
+    return {
+      id: row.enrollment_id as string,
+      studentId: row.student_id as string,
+      programType: row.program_type as EnrollmentBalance['programType'],
+      isExtra,
       totalCost,
       totalPaid: Number(row.total_paid),
       writtenOff: Number(row.written_off),
-    });
-    map.set(row.enrollment_id, {
-      enrollmentId: row.enrollment_id,
-      studentId: row.student_id,
-      programType: row.program_type,
-      totalCost,
-      summary,
-    });
-  }
-  return map;
+    };
+  });
+  const balances = balancesOf(programs);
+  const asked = 'enrollmentIds' in scope ? new Set(scope.enrollmentIds) : null;
+  return new Map(
+    programs
+      .filter((p) => !asked || asked.has(p.id))
+      .map(({ id, studentId, programType, isExtra, totalCost }) => [id, { enrollmentId: id, studentId, programType, isExtra, totalCost, ...balances.get(id)! }])
+  );
 }
 
 /** One student's total outstanding across every enrollment they have. */

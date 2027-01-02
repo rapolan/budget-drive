@@ -2,9 +2,9 @@ import type { InstructorStudent, Lesson } from '@/types';
 import type { SchoolClock } from '@/hooks/useSchoolClock';
 import { shortTime, toMinutes, type LessonState } from './homeDay';
 import { stateOn } from './lessonsCalendar';
-import { lessonPanelRing, type Ring } from './studentCards';
+import { COMPLETED, lessonPanelRing, type Ring } from './studentCards';
 import { addCalendarDays, format12Hour, toDateOnlyString } from './timeFormat';
-import { notCounted } from './lessonKind';
+import { EXTRA_LESSON, notCounted } from './lessonKind';
 
 /**
  * The instructor's Today page (docs/ARCHITECTURE.md §28), worked out from school
@@ -77,7 +77,7 @@ export function nextOfEach(lessons: Lesson[], today: string): Set<string> {
 
 export interface LessonStudent {
   ring: Ring | null;
-  /** "Lesson 2 of 3" */
+  /** "Lesson 2 of 3"; "Extra lesson" of who finished (§135). */
   place: string | null;
   lastNote: { date: string; note: string } | null;
 }
@@ -88,6 +88,9 @@ export interface LessonStudent {
  */
 export function lessonStudent(lesson: Lesson, students: InstructorStudent[]): LessonStudent {
   const student = students.find(({ id }) => id === lesson.studentId);
+  const lastNote = (student ?? lesson.training)?.lastLessonNote ?? null;
+  // No number and no hours: they finished, and keep their check mark (§135).
+  if (lesson.isExtra) return { ring: COMPLETED, place: EXTRA_LESSON, lastNote };
   // Of the program this lesson is in, never of another one they had.
   const own = student?.activeEnrollment?.id === lesson.enrollmentId ? student?.progress : null;
   const progress = (student ? own : lesson.training?.progress) ?? null;
@@ -98,7 +101,7 @@ export function lessonStudent(lesson: Lesson, students: InstructorStudent[]): Le
     : progress?.lessonsRequired;
   // "4 of 3" would read as a mistake.
   const place = number == null ? null : planned && number <= planned ? `Lesson ${number} of ${planned}` : `Lesson ${number}`;
-  return { ring: lessonPanelRing(progress), place, lastNote: (student ?? lesson.training)?.lastLessonNote ?? null };
+  return { ring: lessonPanelRing(progress), place, lastNote };
 }
 
 export interface Call {

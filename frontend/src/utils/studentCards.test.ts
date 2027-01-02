@@ -2,8 +2,8 @@
 // finished (docs/ARCHITECTURE.md §110), and that a minor's says what it did.
 import { describe, expect, it } from 'vitest';
 import type { OverviewStudent } from '@/api/students';
-import { TODAY, book, btw, lessonOn, call, classroom, fee, finish, hours, minor, online, pay, row } from '@/test/studentsPage';
-import { ageWords, cardView, lessonsCounted, lessonToBook, nameLabel, nameSpoken, type Viewer } from './studentCards';
+import { TODAY, book, btw, extraRunning, lessonOn, call, classroom, fee, finish, finished, hours, mark, minor, online, pay, row } from '@/test/studentsPage';
+import { ageWords, cardView, lessonsCounted, lessonToBook, nameLabel, nameSpoken, programWords, type Viewer } from './studentCards';
 
 const office = { canWrite: true, canSeeMoney: true };
 const VIEWERS: Record<string, Viewer> = {
@@ -216,5 +216,47 @@ describe('under the name: the age and at most one label (§111)', () => {
     expect(counted({ ...btw(2, 3, 'lessons') })).toBe('2 lessons done');
     expect(counted({ ...btw(0, 0, 'lessons') })).toBeUndefined();
     expect(counted(classroom(2))).toBeUndefined();
+  });
+});
+
+describe('extra lessons after a finished program (§135)', () => {
+  const running = (over: object = {}) => row('Leo Whitfield', { ...minor, ...extraRunning(), ...over }) as OverviewStudent;
+  const NEVER = /of 6|to go|to book|to finish|ready to finish|No lesson for/i;
+  const everyWord = (student: OverviewStudent, viewer = manager) => {
+    const view = cardView(student, TODAY, viewer);
+    const label = nameLabel(student, viewer, TODAY);
+    return [view.line, view.lessons, view.hoursAndLessons, view.progress, view.money, view.ring.text, view.ring.spoken, label?.words, nameSpoken(student, view, label, TODAY), lessonsCounted(student, view), programWords(student)].filter(Boolean).join('|');
+  };
+
+  it('"Extra lessons" under the name, the check mark in the ring, and the next lesson', () => {
+    const student = running({ nextLesson: lessonOn('2026-12-28', '11:15:00'), scheduledLessons: 2 });
+    const view = cardView(student, TODAY, manager);
+    expect(view).toMatchObject({ ring: { check: true }, lessons: 'Extra lessons', hoursAndLessons: 'Extra lessons', progress: 'Extra lessons', line: 'Mon, 11:15 AM', steps: [], tone: 'plain' });
+    expect(nameLabel(student, manager, TODAY)).toEqual({ words: 'Extra lessons', tone: 'accent' });
+    expect(nameSpoken(student, view, nameLabel(student, manager, TODAY), TODAY)).toBe('16 years old, extra lessons.');
+    expect([lessonsCounted(student, view), lessonToBook(student), programWords(student)]).toEqual([null, null, 'Extra lessons']);
+  });
+
+  it.each<[string, object]>([
+    ['one booked', { nextLesson: lessonOn('2026-12-28'), scheduledLessons: 1 }],
+    ['none left, money is owed', pay(150, true)],
+    ['none left, a fee is unpaid', fee(50)],
+    ['missed', call({ code: 'no_show', date: '2026-12-22' })],
+    ['to mark', mark(['2026-12-22'])],
+    ['the driver education is done too', { ...classroom(4), ...extraRunning(), nextStep: 'finish', reason: { code: 'class_done' }, group: 'finish' }],
+    ['in a class too', { ...classroom(2), ...extraRunning() }],
+  ])('%s: never hours, "to go", "to book" or "to finish"', (_what, over) => {
+    for (const viewer of Object.values(VIEWERS)) {
+      const student = running(over);
+      expect(everyWord(student, viewer)).not.toMatch(NEVER);
+      expect(nameLabel(student, viewer, TODAY)?.words).toBe('Extra lessons');
+      expect(cardView(student, TODAY, viewer).ring.check).toBe(true);
+    }
+  });
+
+  it('over again, they are Completed as before', () => {
+    const student = row('Leo Whitfield', { ...minor, ...finished() }) as OverviewStudent;
+    expect(nameLabel(student, manager, TODAY)).toEqual({ words: 'Completed', tone: 'success' });
+    expect(cardView(student, TODAY, manager)).toMatchObject({ line: 'Completed', lessons: null });
   });
 });

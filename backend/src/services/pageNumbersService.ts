@@ -63,7 +63,7 @@ export async function getStudentNumbers(tenantId: string): Promise<StudentNumber
        FROM (SELECT BOOL_OR(done AND day BETWEEN $3::date AND $4::date) AS this_month,
                     BOOL_OR(done AND day BETWEEN $5::date AND $6::date) AS last_month
              FROM (SELECT student_id, status,
-                          completed IS TRUE AND status <> 'withdrawn' AS done,
+                          completed IS TRUE AND status <> 'withdrawn' AND NOT is_extra AS done,
                           status = 'withdrawn' AND completed IS NOT TRUE AS left_it,
                           (${tenantLocalDateSql('completed_at', 2)})::date AS day
                    FROM enrollments

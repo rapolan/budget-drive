@@ -16,7 +16,7 @@
 import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { computeReceiptNumber } from './receiptService';
-import { loadEnrollmentBalances, computeBalance, feeKindJoinSql, lessonMoneySql } from './balanceService';
+import { balancesOf, loadEnrollmentBalances, feeKindJoinSql, lessonMoneySql } from './balanceService';
 import type { FeeKind } from '../utils/feeKind';
 import {
   closeOutFactsColumnsSql,
@@ -394,6 +394,8 @@ export interface CreditToRefundPayment {
 export interface CreditToRefundEnrollment {
   enrollmentId: string;
   programType: 'driver_training' | 'driver_education';
+  // Extra lessons after finishing (§135): beside the finished program of the same type.
+  isExtra: boolean;
   credit: number;
   // Confirmed payments on THIS enrollment with something left, newest
   // first - the Refund credit dialog's rows.
@@ -493,6 +495,7 @@ export async function getCreditsToRefund(tenantId: string, studentId?: string): 
       .map((b) => ({
         enrollmentId: b.enrollmentId,
         programType: b.programType,
+        isExtra: b.isExtra,
         credit: b.summary.creditBalance ?? 0,
         payments: paymentsByEnrollment.get(b.enrollmentId) ?? [],
       }));
@@ -765,15 +768,18 @@ export async function getPaymentHistoryRunningBalance(
       Math.max(0, (writtenOffByEnrollment.get(event.enrollmentId) ?? 0) + event.writtenOffDelta)
     );
 
-    let balanceAfter = 0;
-    for (const enrollmentId of enrollmentIds) {
-      const summary = computeBalance({
-        totalCost: balances.get(enrollmentId)?.totalCost ?? null,
+    const then = balancesOf(
+      [...balances.values()].map(({ enrollmentId, isExtra, totalCost }) => ({
+        id: enrollmentId,
+        studentId,
+        isExtra,
+        totalCost,
         totalPaid: paidByEnrollment.get(enrollmentId) ?? 0,
         writtenOff: writtenOffByEnrollment.get(enrollmentId) ?? 0,
-      });
-      balanceAfter += summary.outstandingBalance ?? 0;
-    }
+      }))
+    );
+    let balanceAfter = 0;
+    for (const { summary } of then.values()) balanceAfter += summary.outstandingBalance ?? 0;
 
     byEventId.set(event.id, {
       eventType: event.eventType,

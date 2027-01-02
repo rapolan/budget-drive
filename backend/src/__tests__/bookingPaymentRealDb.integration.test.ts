@@ -28,7 +28,8 @@ vi.mock('../services/googleCalendarSyncService', async (original) => ({
 }));
 
 /** What booking a lesson answered before §127, recorded from the code of then. */
-const KEYS_BEFORE = 'bsvRecordHash cancelReason closeOutId codaRowId completionVerified cost countsAsDriving createdAt createdBy date deDiscountApplied duration endTime enrollmentId id instructorId instructorNote instructorNoteUpdatedAt instructorRating lessonNumber lessonType notes pickupAddress reviewedAt reviewedBy skillsPracticed startTime status studentId studentPerformance tenantId updatedAt updatedBy vehicleId'.split(' ');
+// isExtra came with the extra lessons (§135); everything else is as before the payment.
+const KEYS_BEFORE = 'bsvRecordHash cancelReason closeOutId codaRowId completionVerified cost countsAsDriving createdAt createdBy date deDiscountApplied duration endTime enrollmentId id instructorId instructorNote instructorNoteUpdatedAt instructorRating isExtra lessonNumber lessonType notes pickupAddress reviewedAt reviewedBy skillsPracticed startTime status studentId studentPerformance tenantId updatedAt updatedBy vehicleId'.split(' ');
 
 const DAY = '2027-05-03';
 const ROLES = ['owner', 'admin', 'staff', 'viewer', 'instructor'] as const;

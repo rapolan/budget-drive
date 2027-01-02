@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { mockQuery, resetMockQuery, queryResult, mockGetClient, mockClientQuery, mockClientRelease, resetMockClient, mockBookingGetClient, mockPaymentGetClient } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: vi.fn() },

@@ -11,6 +11,7 @@ import { mockQuery, mockQueryWithCars, resetMockQuery, queryResult, mockBookingG
 // already ran.
 
 vi.mock('../config/database', () => ({ query: mockQueryWithCars, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

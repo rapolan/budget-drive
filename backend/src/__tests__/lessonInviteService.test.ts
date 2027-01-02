@@ -98,6 +98,13 @@ describe('generateICSContent - "Lesson: N of M" description only when N <= M', (
     expect(ics).toMatch(/Lesson: 3 of 3/);
   });
 
+  it('an extra lesson after finishing (§135): "Extra lesson", without a number or a total', () => {
+    const ics = generateICSContent(baseInviteData({ lessonNumber: 4, hoursRequired: 0, isExtra: true }));
+    expect(ics).toMatch(/SUMMARY:🚗 Extra lesson - Jane Doe/);
+    expect(ics).toMatch(/DESCRIPTION:.*Extra lesson/);
+    expect(ics).not.toMatch(/Lesson: |Lesson #/);
+  });
+
   it('prints just "Lesson: #N" (no "of M") when the lesson number exceeds the estimate', () => {
     // hoursRequired 6 / 2hr lessons -> estimatedTotalLessons = 3; lessonNumber 4 > 3.
     const ics = generateICSContent(baseInviteData({ lessonNumber: 4, hoursRequired: 6 }));

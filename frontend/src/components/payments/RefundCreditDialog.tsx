@@ -9,6 +9,7 @@ import { ApprovalNotice } from '@/components/approvals/ApprovalNotice';
 import type { AdjustmentReasonCode } from '@/types';
 import { prefillRefunds, type RefundRowState } from '@/utils/balanceText';
 import { formatMoney } from '@/utils/moneyFormat';
+import { EXTRA_LESSONS } from '@/utils/studentStatus';
 import { formatShortDate } from '@/utils/timeFormat';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { ADJUSTMENT_REASON_LABELS, ADJUSTMENT_REASON_CODES } from '@/utils/adjustmentReasons';
@@ -200,7 +201,7 @@ export const RefundCreditDialog: React.FC<RefundCreditDialogProps> = ({ student,
           <WindowCard key={e.enrollmentId}>
             <fieldset className="space-y-3">
               <legend className="pb-2 font-semibold text-tx-primary">
-                {programLabel(e.programType)} - credit {formatMoney(e.credit)}
+                {e.isExtra ? EXTRA_LESSONS : programLabel(e.programType)} - credit {formatMoney(e.credit)}
               </legend>
               <ul className="space-y-3">
                 {e.payments.map((p) => {

@@ -13,6 +13,7 @@ import type { Certificate, Enrollment, Student } from '@/types';
 import { apiErrorMessage } from '@/utils/apiErrorMessage';
 import { hoursLine, hoursWords, shortHours } from '@/utils/drivingHours';
 import { dayWords } from '@/utils/studentCards';
+import { EXTRA_LESSONS } from '@/utils/studentStatus';
 import { toDateOnlyString } from '@/utils/timeFormat';
 import { AddBehindTheWheel, AddDriverEducation } from './AddProgram';
 import { BirthDateMissing, CertificateStep, CompleteStep, ReopenStep, WithdrawStep, noBirthDate, type BirthDate } from './programSteps';
@@ -29,6 +30,8 @@ const CLASS_DAYS = 4;
 
 /** What is done, in words, and how far that is when there is a goal. */
 function done(e: Enrollment): { words: string; percent?: number } {
+  // No hours to reach, and nothing to press: it ends by itself (§135).
+  if (e.isExtra) return { words: e.status === 'active' ? 'Ends by itself when every lesson is marked and paid' : 'Over' };
   if (e.programType === 'driver_training') {
     if (!e.progress) return { words: 'Progress unavailable' };
     return { words: e.progress.track === 'hours' ? `${hoursLine(e.progress)} done` : e.progress.displayLabel, percent: e.progress.percentComplete };
@@ -75,7 +78,7 @@ const ProgramCard: React.FC<{
   const transcript = useMutation({ mutationFn: () => enrollmentsApi.getWithdrawalTranscript(e.id), onSuccess: download });
   const { words, percent } = done(e);
   const [status, tone] = STATUS[e.status] ?? [e.status, 'neutral'];
-  const name = NAMES[e.programType];
+  const name = e.isExtra ? EXTRA_LESSONS : NAMES[e.programType];
   const action = (kind: Kind, label: string, title?: string) => (
     <Button variant="secondary" className="!px-4 !text-tx-primary" disabled={open === kind} title={title} onClick={() => onOpen(kind)}>{label}</Button>
   );
@@ -100,11 +103,11 @@ const ProgramCard: React.FC<{
             <span className="text-sm">{certificate.serialNumber}, {dayWords(toDateOnlyString(certificate.issueDate), '')}</span>
           </div>
         )}
-        {e.completed && !certificate && e.wasMinorAtCompletion && (
+        {e.completed && !certificate && !e.isExtra && e.wasMinorAtCompletion && (
           <StatusLabel tone="neutral"><Clock className="h-3.5 w-3.5" aria-hidden="true" />Awaiting certificate</StatusLabel>
         )}
       </div>
-      <div className="flex flex-wrap gap-2 empty:hidden">
+      {!e.isExtra && <div className="flex flex-wrap gap-2 empty:hidden">
         {canBeCompleted(e) && action('complete', 'Mark completed', e.deDeliveryMode === 'classroom' ? 'All 4 curriculum days attended' : undefined)}
         {/* A training record (13 CCR §340.27), whatever the age, and not only after withdrawing. */}
         {e.programType === 'driver_training' && !e.completed && (
@@ -113,7 +116,7 @@ const ProgramCard: React.FC<{
         {e.status === 'active' && action('withdraw', 'Withdraw')}
         {isManager && (e.completed || e.status === 'withdrawn') && action('reopen', 'Reopen')}
         {isManager && e.completed && !certificate && action('certificate', 'Record certificate')}
-      </div>
+      </div>}
       {transcript.isError && (noBirthDate(transcript.error) ? <BirthDateMissing birthDate={birthDate} /> : <p role="alert" className="text-status-danger-text">{apiErrorMessage(transcript.error, "The transcript didn't load. Try again.")}</p>)}
       {children}
     </WindowCard>
@@ -178,7 +181,7 @@ export const StudentPrograms: React.FC<{
     );
 
   const training = enrollments.filter((e) => e.programType === 'driver_training');
-  const newest = [...training].sort((a, b) => new Date(b.enrollmentDate).getTime() - new Date(a.enrollmentDate).getTime())[0];
+  const newest = training.filter((e) => !e.isExtra).sort((a, b) => new Date(b.enrollmentDate).getTime() - new Date(a.enrollmentDate).getTime())[0];
   const deDone = Boolean(detail.data?.data?.hasCompletedInternalDe) || Boolean(newest?.externalDeCompleted);
   const adding = open?.kind === 'add' ? open.program : null;
 

@@ -19,6 +19,7 @@ const facts = (over: Partial<Omit<NextStepFacts, 'lessons'>> = {}, lessons: Part
   lastContactedAt: null,
   btw: { status: 'active', completed: false, enrollmentDate: plus(TODAY, -300), hoursDone: true },
   de: null,
+  extra: false,
   owed: 0,
   fee: null,
   noShowFollowUp: null,

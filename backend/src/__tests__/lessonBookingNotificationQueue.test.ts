@@ -14,6 +14,7 @@ import { mockQuery, resetMockQuery, queryResult, mockBookingGetClient } from './
 // against real data instead of 500ing on the missing relation.
 
 vi.mock('../config/database', () => ({ query: mockQuery, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 vi.mock('../services/treasuryService', () => ({
   default: { createTransaction: vi.fn() },

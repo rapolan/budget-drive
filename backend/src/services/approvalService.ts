@@ -60,7 +60,8 @@ import {
 } from './adjustmentService';
 import { assertNoFeePayment, normalizeRefundCreditInput, refundStudentCreditTx } from './creditRefundService';
 import { assertWriteOffInput, writeOffStudentBalanceTx } from './closeOutService';
-import { writeOffUnavailableReasonFor } from './closeOutRecords';
+import { extraFactsOf, writeOffUnavailableReasonFor } from './closeOutRecords';
+import { EXTRA_HAS_NO_CERTIFICATE, holdStudent, refuseExtra, settleExtraLessons } from './extraLessons';
 import { waiveFeeFlag } from './feeFlagService';
 import {
   getCertificateChecklist,
@@ -477,7 +478,7 @@ async function loadStudentMoneySnapshot(
     throw new AppError('Student not found', 404);
   }
   const enrollments = await db.query(
-    `SELECT id, status, completed FROM enrollments WHERE student_id = $1 AND tenant_id = $2 ORDER BY id ${lock ? 'FOR UPDATE' : ''}`,
+    `SELECT id, status, completed, is_extra FROM enrollments WHERE student_id = $1 AND tenant_id = $2 ORDER BY id ${lock ? 'FOR UPDATE' : ''}`,
     [studentId, tenantId]
   );
   const closeOuts = await db.query(
@@ -510,6 +511,7 @@ async function loadStudentMoneySnapshot(
     hasOpenWithdrawn: enrollments.rows.some((e) => e.status === 'withdrawn' && !e.completed),
     hasCloseOut: Number(closeOuts.rows[0].n) > 0,
     hasCompleted: enrollments.rows.some((e) => e.completed === true),
+    ...(await extraFactsOf(db, tenantId, enrollments.rows)),
   });
   return {
     studentId,
@@ -679,7 +681,8 @@ const entryWords = ({ hours, schoolName, proofKind, proofDate, removedAt }: Othe
   `${hours} ${hours === 1 ? 'hour' : 'hours'} at ${schoolName}, ${proofKind === 'other' ? 'other proof' : proofKind} of ${proofDate}${removedAt ? ', removed' : ''}`;
 
 async function programStatus(db: Queryable, tenantId: string, enrollmentId: string): Promise<string | undefined> {
-  const result = await db.query(`SELECT status FROM enrollments WHERE id = $1 AND tenant_id = $2`, [enrollmentId, tenantId]);
+  const result = await db.query(`SELECT status, is_extra FROM enrollments WHERE id = $1 AND tenant_id = $2`, [enrollmentId, tenantId]);
+  refuseExtra({ isExtra: result.rows[0]?.is_extra }, EXTRA_HAS_NO_CERTIFICATE);
   return result.rows[0]?.status;
 }
 
@@ -923,6 +926,9 @@ function handlerFor(requestType: unknown): Handler {
   return HANDLERS[requestType as RequestType];
 }
 
+/** A payment, a write-off or a fee: it may end a student's extra lessons or let them run again (§135). */
+const isAboutMoney = (requestType: RequestType): boolean => !requestType.startsWith('certificate_');
+
 async function staffCanIssueCertificates(tenantId: string): Promise<boolean> {
   return (await getTenantSettings(tenantId))?.staffCanIssueCertificates === true;
 }
@@ -1091,6 +1097,7 @@ export async function approveRequest(
       throw new AppError('You do not have permission to approve this request', 403);
     }
     const n = normalizedFrom(request);
+    if (isAboutMoney(request.requestType)) await holdStudent(db, tenantId, n.studentId);
     const current = await handler.snapshot(db, tenantId, n, true);
     // Before "this record changed": looking again can't make it approvable.
     await handler.checkProgram?.(db, tenantId, n, current);
@@ -1121,6 +1128,7 @@ export async function approveRequest(
       snapshot: current,
       afterCommit,
     });
+    if (isAboutMoney(request.requestType)) await settleExtraLessons(db, tenantId, n.studentId, actor.userId);
     const updated = await db.query(
       `UPDATE approval_requests
           SET status = 'approved', decided_by = $3, decided_at = now(), reconfirmed = $4, result = $5::jsonb
@@ -1231,6 +1239,7 @@ export async function actDirectly(
   // the endpoints did before §73.
   const n = await handler.normalize(outerDb ?? poolQueryable, tenantId, input, actor);
   return inTransaction(outerDb, async ({ db, afterCommit }) => {
+    if (isAboutMoney(input.requestType)) await holdStudent(db, tenantId, n.studentId);
     const snapshot = await handler.snapshot(db, tenantId, n, true);
     // An endpoint that existed before §73 relies on the action's own checks,
     // which run under the same locks - so its errors (status codes and
@@ -1243,6 +1252,7 @@ export async function actDirectly(
     }
     const requestId = crypto.randomUUID();
     const outcome = await handler.apply({ db, tenantId, requestId, requestedBy: actor.userId, approver: actor, n, snapshot, afterCommit });
+    if (isAboutMoney(input.requestType)) await settleExtraLessons(db, tenantId, n.studentId, actor.userId);
     const hash = snapshotHash(snapshot);
     const inserted = await db.query(
       `INSERT INTO approval_requests (id, tenant_id, request_type, subject_type, subject_id, student_id, amount,

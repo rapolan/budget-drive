@@ -70,6 +70,11 @@ describe('"Lesson 2 of 3"', () => {
     ['no number', null, hours, null],
   ])('%s', (_what, number, progress, words) => expect(place(number, progress)).toBe(words));
   it('of another program: only its own number', () => expect(place(2, hours, { enrollmentId: 'older' })).toBe('Lesson 2'));
+  it('an extra lesson of who finished (§135): no number, and the check mark', () => {
+    const roster = [{ id: 's', activeEnrollment: { id: 'e' }, enrollments: [], progress: { track: 'completed', percentComplete: 100 } }] as never;
+    const extra = lessonStudent(lesson('l', '2026-12-29', '09:00', '10:00', { lessonNumber: 4, studentId: 's', enrollmentId: 'x', isExtra: true }), roster);
+    expect(extra).toMatchObject({ place: 'Extra lesson', ring: { check: true, spoken: 'Program completed' } });
+  });
   it('not for a lesson that is no drive (§121)', () => expect(place(2, hours, { countsAsDriving: false })).toBeNull());
 });
 

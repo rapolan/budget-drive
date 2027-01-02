@@ -3,6 +3,7 @@ import { mockQuery, mockQueryWithCars, resetMockQuery, queryResult, mockBookingG
 import { AppError } from '../middleware/errorHandler';
 
 vi.mock('../config/database', () => ({ query: mockQueryWithCars, getClient: mockBookingGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const mockValidateLessonBooking = vi.fn();
 vi.mock('../services/schedulingService', () => ({

@@ -7,9 +7,9 @@ import type { Lesson, Student, StudentProgress, Vehicle } from '@/types';
 import { cancelReasonLabel } from '@/utils/cancelReasons';
 import { LessonAudit } from './LessonAudit';
 import { NoteHistory, useNoteHistory } from './NoteHistory';
-import { notCounted, olderKind } from '@/utils/lessonKind';
+import { EXTRA_LESSON, notCounted, olderKind } from '@/utils/lessonKind';
 import { formatMoney } from '@/utils/moneyFormat';
-import { lessonPanelRing } from '@/utils/studentCards';
+import { COMPLETED, lessonPanelRing } from '@/utils/studentCards';
 import { format12Hour, formatShortDate } from '@/utils/timeFormat';
 import { LESSON_STATUS } from './lessonStatus';
 
@@ -75,13 +75,14 @@ export const LessonBesidePanel: React.FC<LessonBesidePanelProps> = ({
   onClose, onReschedule, onComplete, onNoShow, onCancel, onBookAgain, onCorrect, onOpenStudent, editing, onEdit, children,
 }) => {
   const type = olderKind(lesson.lessonType)?.toLowerCase() ?? 'behind the wheel';
-  const ring = lessonPanelRing(progress);
+  const ring = lesson.isExtra ? COMPLETED : lessonPanelRing(progress);
   // Only an adult has one: how many lessons the hours take isn't fixed (§122).
   const required = progress?.lessonsRequired;
   // A number past the plan ("4 of 3") would read as a mistake (see LessonDetailsPanel),
   // and a lesson that isn't a drive is none of the planned ones (§121).
   const place =
-    lesson.lessonNumber != null
+    lesson.isExtra ? EXTRA_LESSON
+    : lesson.lessonNumber != null
       ? required != null && lesson.lessonNumber <= required && !notCounted(lesson) ? `${lesson.lessonNumber} of ${required}` : `Lesson ${lesson.lessonNumber}`
       : null;
   const owed = Number(paymentSummary?.outstandingBalance ?? 0);

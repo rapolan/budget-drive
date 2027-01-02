@@ -27,7 +27,7 @@ const SCHOOL_TZ = 'America/Los_Angeles';
 const PASSWORD_HASH = '$2b$10$' + 'x'.repeat(53);
 const API = '/api/v1/students';
 
-type Case = Omit<(typeof nextStepCases)[number], 'lessons' | 'followUp'> & { lessons: { day: number; status: string; over?: boolean }[]; followUp?: boolean };
+type Case = Omit<(typeof nextStepCases)[number], 'lessons' | 'followUp' | 'extra'> & { lessons: { day: number; status: string; over?: boolean; extra?: boolean }[]; followUp?: boolean; extra?: boolean };
 interface Row {
   id: string;
   fullName: string;
@@ -208,6 +208,10 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
         assigned_instructor_id: s.instructorId,
       });
     }
+    // The running extra lessons of who finished (§135); what is owed stands on the finished one, for the same sum.
+    const extraId = facts.extra
+      ? await insert('enrollments', { tenant_id: s.tid, student_id: studentId, program_type: 'driver_training', is_extra: true, hours_required: 0 })
+      : null;
     if (facts.elsewhere) {
       await insert('other_school_hours', {
         tenant_id: s.tid, enrollment_id: btwId, school_name: 'Harbor Driving School', minutes: facts.elsewhere * 60, proof_date: '2026-01-01', proof_kind: 'letter', added_by: s.user.owner,
@@ -246,7 +250,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     for (const lesson of facts.lessons ?? []) {
       // Of today: over since midnight, or not before the end of the day, whatever time it is now.
       const [start, end] = lesson.day !== 0 ? [] : lesson.over ? ['00:00', '00:01'] : ['21:59', '23:59'];
-      lessonId = await addLesson(s, enrollmentId!, lesson.day, lesson.status, start, s.instructorId, end);
+      lessonId = await addLesson(s, lesson.extra ? extraId! : enrollmentId!, lesson.day, lesson.status, start, s.instructorId, end);
     }
     if (facts.credit) {
       await insert('payments', {
@@ -357,7 +361,7 @@ describe('real-Postgres: GET /students/overview (§108)', () => {
     }
 
     big = await makeSchool('big');
-    const calm = (nextStepCases as unknown as Case[]).filter((c) => c.expect.reason !== 'no_show' && !c.noShowAlert);
+    const calm = (nextStepCases as unknown as Case[]).filter((c) => c.expect.reason !== 'no_show' && !c.noShowAlert && !c.extra);
     for (let i = 0; i < 119; i++) {
       await seed(big, {
         ...(calm[i % calm.length] as Case),

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mockQuery, mockQueryNoHoursElsewhere, mockRecordGetClient, resetMockQuery, queryResult } from './mocks/database';
 
 vi.mock('../config/database', () => ({ query: mockQueryNoHoursElsewhere, getClient: mockRecordGetClient }));
+vi.mock('../services/extraLessons', () => import('./mocks/noExtraLessons'));
 
 const TENANT_ID = 'tenant-abc-123';
 const STUDENT_ID = '44444444-4444-4444-4444-444444444444';

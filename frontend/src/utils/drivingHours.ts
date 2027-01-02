@@ -92,6 +92,10 @@ export function shortHours(progress: StudentProgress | undefined, student: Pick<
   return { words, button: `Finish with ${hoursLine(progress)}` };
 }
 
+/** Of a student who finished behind the wheel (§135): "Leo finished behind the wheel." and "This is an extra lesson." */
+export const extraLessonWords = (picked: number, name: string): { bold: string; rest: string } | null =>
+  picked === 0 ? null : { bold: `${name} finished behind the wheel.`, rest: picked === 1 ? 'This is an extra lesson.' : 'These are extra lessons.' };
+
 /**
  * More picked than is left to book (§129): "Mia has 1 lesson left." and "Lesson 2 is
  * an extra one." It is only said, and only with a number from the server: null otherwise.
